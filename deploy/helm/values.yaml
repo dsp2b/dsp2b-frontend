@@ -55,28 +55,23 @@ service:
   type: ClusterIP
   port: 80
 
-ingress:
+# Gateway API 路由：挂到 gateway 命名空间的 Gateway public（由 codfrm/k3s-deployment 的 gateway/ 管理）
+httpRoute:
   enabled: true
-  className: 'k3s-main-nginx'
-  annotations:
-    nginx.ingress.kubernetes.io/proxy-body-size: 10m
-    # kubernetes.io/ingress.class: nginx
-    # kubernetes.io/tls-acme: "true"
-  hosts:
-    - host: www.dsp2b.com
-      paths:
-        - path: /
-          pathType: ImplementationSpecific
-    # 原 MinIO 文件访问域名，现指向本服务，URL 形状保持 /<bucket>/<key> 不变
-    - host: oss.dsp2b.com
-      paths:
-        - path: /
-          pathType: ImplementationSpecific
-  tls:
-    - secretName: dsp2b-com-tls
-      hosts:
-        - www.dsp2b.com
-        - oss.dsp2b.com
+  gateway:
+    name: public
+    namespace: gateway
+  # 同时挂 http 和 https：Cloudflare Flexible 用 HTTP 回源 80，
+  # 直接访问 http 的请求由网关按 X-Forwarded-Proto 统一 301 到 https
+  sectionNames:
+    - http
+    - https
+  hostnames:
+    - www.dsp2b.com
+    - oss.dsp2b.com
+  # 路径前缀（PathPrefix）
+  paths:
+    - /
 
 resources:
   # We usually recommend not to specify default resources and to leave this as a conscious
