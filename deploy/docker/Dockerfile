@@ -1,4 +1,4 @@
-ARG BASEIMAGE=node:20-bookworm-slim
+ARG BASEIMAGE=node:26-bookworm-slim
 
 FROM ${BASEIMAGE}
 
