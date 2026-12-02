@@ -50,7 +50,12 @@ import { BlueprintItem } from "~/components/BlueprintList";
 import DSPCover from "~/components/DSPCover";
 import prisma from "~/db.server";
 import { authenticator } from "~/services/auth.server";
-import { Building, iconMap, postLike } from "~/services/blueprint.server";
+import {
+  Building,
+  blueprintBuildings,
+  iconMap,
+  postLike,
+} from "~/services/blueprint.server";
 import { useRequest } from "~/utils/api";
 import { errBadRequest, errNotFound } from "~/utils/errcode";
 import {
@@ -325,9 +330,11 @@ export const loader: LoaderFunction = async ({ request, params }) => {
   }
   const uLocale = "/" + getLocale(request);
   blueprint.user.avatar = ossFileUrl(blueprint.user.avatar);
+  const buildings = blueprintBuildings(blueprint.buildings);
   return json({
     user,
     blueprint,
+    buildings,
     products,
     collections,
     like_count,
@@ -356,6 +363,7 @@ export default function Blueprint() {
   const loader = useLoaderData<{
     user: user;
     blueprint: BlueprintItem;
+    buildings: Building[];
     collections: collection[];
     products: productItem[];
     like_count: number;
@@ -369,7 +377,7 @@ export default function Blueprint() {
   const [isLike, setIsLike] = useState(loader.is_like);
   const likeReq = useRequest("blueprint.$id");
   const collections = [...loader.collections].splice(0, 2);
-  const buildings = JSON.parse(loader.blueprint.buildings) as Building[];
+  const buildings = loader.buildings;
   const reqSelfCollection = useRequest<collectItem[]>("blueprint.$id");
   const uLocale = "/" + useLocale();
   const [openReplacePanel, setOpenReplacePanel] = useState(false);

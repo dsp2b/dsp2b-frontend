@@ -14,10 +14,12 @@ import {
   ParseBlueprintResponse,
   Product,
   RecipePanelItem,
+  blueprintBuildings,
   blueprintPicList,
   blueprintProducts,
   BlueprintSvc,
   blueprintTags,
+  normalizeBuildings,
   parseBlueprint,
   Icons,
   iconMap,
@@ -100,7 +102,9 @@ export const loader: LoaderFunction = async ({ request, params }) => {
     blueprint.tags = blueprintTags(blueprint.tags_id);
     blueprint.src_pic_list = blueprint.pic_list;
     blueprint.pic_list = blueprintPicList(blueprint.pic_list);
-    blueprint.buildings = JSON.parse(blueprint.buildings);
+    (blueprint as { buildings: unknown }).buildings = blueprintBuildings(
+      blueprint.buildings
+    );
     blueprint.products = await blueprintProducts(blueprint);
     blueprint.collections = await svc.getColletcion(user.id);
   }
@@ -245,7 +249,9 @@ export const action: ActionFunction = async ({ request, params }) => {
                     original: data.original ? 1 : 2,
                     user_id: user.id,
                     game_version: respData.data.blueprint.GameVersion,
-                    buildings: JSON.stringify(respData.data.buildings),
+                    buildings: JSON.stringify(
+                      normalizeBuildings(respData.data.buildings)
+                    ),
                     icons: icons ? JSON.stringify(icons) : null,
                   },
                 });
@@ -277,7 +283,9 @@ export const action: ActionFunction = async ({ request, params }) => {
                     original: data.original ? 1 : 2,
                     user_id: user.id,
                     game_version: respData.data.blueprint.GameVersion,
-                    buildings: JSON.stringify(respData.data.buildings),
+                    buildings: JSON.stringify(
+                      normalizeBuildings(respData.data.buildings)
+                    ),
                     updatetime: new Date(),
                     icons: icons ? JSON.stringify(icons) : null,
                   },

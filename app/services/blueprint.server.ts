@@ -205,6 +205,17 @@ export function blueprintPicList(pics: string[]): string[] {
   return picList;
 }
 
+export function normalizeBuildings(buildings: Building[]): Building[] {
+  return buildings.map((val) => {
+    const info = iconMap.get(val.item_id);
+    return info ? { ...val, icon_path: info.IconPath } : val;
+  });
+}
+
+export function blueprintBuildings(buildingsJson: string): Building[] {
+  return normalizeBuildings(JSON.parse(buildingsJson) as Building[]);
+}
+
 export async function blueprintProducts(
   blueprint: blueprint
 ): Promise<Product[]> {
