@@ -15,8 +15,9 @@ export const CopyToClipboard: React.FC<CopyToClipboardProps> = ({
   const child = React.Children.only(children);
   return React.cloneElement(child, {
     onClick: (event: React.MouseEvent) => {
-      const result = copy(text);
-      onCopy?.(text, result);
+      void Promise.resolve(copy(text)).then((result) => {
+        onCopy?.(text, result);
+      });
       child.props.onClick?.(event);
     },
   });
