@@ -1,6 +1,6 @@
 import { FolderFilled, FolderOutlined } from "@ant-design/icons";
 import { Button, Card, Dropdown, Typography } from "antd";
-import { useLocale } from "remix-i18next";
+import { useLocale } from "remix-i18next/react";
 
 export type CollectionFolderItem = { id: string; title: string };
 

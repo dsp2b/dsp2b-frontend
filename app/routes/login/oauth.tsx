@@ -1,8 +1,10 @@
-import { LoaderFunction, json, redirect } from "@remix-run/node";
+import type { LoaderFunction } from "react-router";
 import { ErrUser } from "~/code/user";
 import prisma from "~/db.server";
-import { authenticator, discordStrategy, qqStrategy } from "~/services/auth.server";
+import { authenticator, discordOAuth, qqOAuth } from "~/services/auth.server";
 import { errBadRequest } from "~/utils/errcode";
+import { json } from "~/utils/httputils";
+import { startOAuthRedirect } from "~/utils/oauth/providers.server";
 
 export const loader: LoaderFunction = async ({ request }) => {
   const url = new URL(request.url);
@@ -22,13 +24,8 @@ export const loader: LoaderFunction = async ({ request }) => {
         if (discord) {
           return errBadRequest(request, ErrUser.BindDiscord);
         }
-        return redirect(
-          (
-            (discordStrategy as any).getAuthorizationURL(request, "") as URL
-          ).toString()
-        );
       }
-      return authenticator.authenticate("discord", request);
+      return startOAuthRedirect(discordOAuth);
     case "qq":
       if (user) {
         // 判断是否绑定了qq
@@ -43,13 +40,8 @@ export const loader: LoaderFunction = async ({ request }) => {
         if (qq) {
           return errBadRequest(request, ErrUser.BindDiscord);
         }
-        return redirect(
-          (
-            (qqStrategy as any).getAuthorizationURL(request, "") as URL
-          ).toString()
-        );
       }
-      return authenticator.authenticate("qq", request);
+      return startOAuthRedirect(qqOAuth);
   }
   return json({ code: 400, msg: "type is required" }, { status: 400 });
 };

@@ -1,5 +1,6 @@
-import { LoaderFunction, MetaFunction } from "@remix-run/node";
-import { json, useLoaderData } from "@remix-run/react";
+import { json } from "~/utils/httputils";
+import { LoaderFunction, MetaFunction } from "react-router";
+import { useLoaderData } from "react-router";
 import CollectionList from "~/components/CollectionList";
 import i18next from "~/i18next.server";
 import { collectionList } from "~/services/collection.server";
@@ -17,13 +18,14 @@ export const loader: LoaderFunction = async ({ request }) => {
   });
 };
 
-export const meta: MetaFunction<typeof loader> = ({ data, matches }) => {
+export const meta: MetaFunction = ({ data }) => {
+  const loaderData = data as any;
   return [
     {
       title:
         "DSP2B - " +
-        data.i18n.collection +
-        (data.pageTitle ? " - " + data.pageTitle : ""),
+        (loaderData?.i18n?.collection || "") +
+        (loaderData?.pageTitle ? " - " + loaderData.pageTitle : ""),
     },
   ];
 };

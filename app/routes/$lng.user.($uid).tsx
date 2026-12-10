@@ -1,13 +1,8 @@
+import { json } from "~/utils/httputils";
 import { EditOutlined } from "@ant-design/icons";
 import { user } from "@prisma/client";
-import { LoaderFunction, MetaFunction, json } from "@remix-run/node";
-import {
-  Link,
-  Outlet,
-  useLoaderData,
-  useLocation,
-  useNavigate,
-} from "@remix-run/react";
+import { LoaderFunction, MetaFunction } from "react-router";
+import { Link, Outlet, useLoaderData, useLocation, useNavigate } from "react-router";
 import { Avatar, Button, Card, Tabs, Typography } from "antd";
 import { useTranslation } from "react-i18next";
 import { ErrUser } from "~/code/user";
@@ -49,10 +44,11 @@ export const loader: LoaderFunction = async ({ request, params }) => {
   });
 };
 
-export const meta: MetaFunction<typeof loader> = ({ data, location }) => {
-  let title = data.pageUser.username;
+export const meta: MetaFunction = ({ data, location }) => {
+  const loaderData = data as any;
+  let title = loaderData?.pageUser?.username || "";
   if (location.pathname.endsWith("collection")) {
-    title += " - " + data.i18n.collection;
+    title += " - " + (loaderData?.i18n?.collection || "");
   }
 
   return [{ title: title + " - DSP2B" }];

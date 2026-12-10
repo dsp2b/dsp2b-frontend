@@ -1,19 +1,13 @@
 import { useTranslation } from "react-i18next";
-import { useFetcher, useLoaderData, useNavigate } from "@remix-run/react";
+import { useFetcher, useLoaderData, useNavigate } from "react-router";
 import { useEffect, useRef, useState } from "react";
 import { APIDataResponse } from "~/services/api";
-import {
-  ActionFunction,
-  LoaderFunction,
-  MetaFunction,
-  json,
-  redirect,
-} from "@remix-run/node";
+import { ActionFunction, LoaderFunction, MetaFunction, redirect } from "react-router";
 import { errBadRequest, errNotFound } from "~/utils/errcode";
 import { ErrCollection, ErrUser } from "~/code/user";
 import { authenticator } from "~/services/auth.server";
 import prisma from "~/db.server";
-import { success } from "~/utils/httputils";
+import { success, json } from "~/utils/httputils";
 import {
   formData,
   jsonData,
@@ -34,14 +28,19 @@ import {
   Typography,
   message,
 } from "antd";
-import { useLocale } from "remix-i18next";
+import { useLocale } from "remix-i18next/react";
 import { getLocale } from "~/utils/i18n";
 import { useRequest } from "~/utils/api";
 import i18next from "~/i18next.server";
 import { deleteBlueprint } from "~/services/blueprint.server";
 import { ExclamationCircleFilled } from "@ant-design/icons";
 
-type TreeNode = NonNullable<TreeSelectProps["treeData"]>[number];
+import { collectionTree } from "~/services/collection.server";
+import {
+  type CollectionTree,
+  buildSelectTree,
+  expandedTreeKey,
+} from "~/utils/collection-tree";
 
 export const action: ActionFunction = async ({ request, params }) => {
   const user = await authenticator.isAuthenticated(request);
@@ -208,22 +207,14 @@ export const action: ActionFunction = async ({ request, params }) => {
   return result;
 };
 
-export const meta: MetaFunction<typeof loader> = ({ data }) => {
+export const meta: MetaFunction = ({ data }) => {
+  const loaderData = data as any;
   return [
     {
-      title: data.i18n.title + " - DSP2B",
+      title: (loaderData?.i18n?.title || "") + " - DSP2B",
     },
   ];
 };
-
-export async function collectionTree(user: UserAuth) {
-  const all = await prisma.collection.findMany({
-    where: {
-      user_id: user.id,
-    },
-  });
-  return buildCollectionTree(all);
-}
 
 export const loader: LoaderFunction = async ({ request, params }) => {
   const uLocale = "/" + getLocale(request);
@@ -250,90 +241,6 @@ export const loader: LoaderFunction = async ({ request, params }) => {
     },
   });
 };
-
-export type CollectionTree = collection & {
-  children?: CollectionTree[];
-};
-
-export const buildCollectionTree = (all: collection[]) => {
-  const tree: CollectionTree[] = [];
-  const map = new Map<string, CollectionTree[]>();
-  all.forEach((val) => {
-    if (val.parent_id) {
-      const nodes = map.get(val.parent_id);
-      if (!nodes) {
-        map.set(val.parent_id, [val]);
-      } else {
-        nodes.push(val);
-      }
-    } else {
-      tree.push(val);
-    }
-  });
-
-  const dfs = (node: CollectionTree) => {
-    if (!node.children) {
-      node.children = [];
-    }
-    node.children = map.get(node.id);
-    node.children?.forEach((val) => {
-      dfs(val);
-    });
-  };
-  tree.forEach((val) => {
-    dfs(val);
-  });
-
-  return tree;
-};
-
-export function expandedTreeKey(
-  tree: CollectionTree[],
-  layer: number
-): string[] {
-  if (global && global.localStorage) {
-    const key = localStorage.getItem("expandedTreeKey");
-    if (key) {
-      return JSON.parse(key);
-    }
-  }
-  const keys: string[] = [];
-  tree.forEach((val) => {
-    if (val.children) {
-      keys.push(val.id);
-      if (layer > 1) {
-        keys.push(...expandedTreeKey(val.children, layer - 1));
-      }
-    }
-  });
-  return keys;
-}
-
-export function buildSelectTree(tree: CollectionTree[]) {
-  const treeData: TreeNode[] = [];
-  const dfs = (node: CollectionTree, parent?: TreeNode) => {
-    const data: TreeNode = {
-      key: node.id,
-      label: node.title,
-      value: node.id,
-      children: [],
-    };
-    if (parent) {
-      parent.children!.push(data);
-    } else {
-      treeData.push(data);
-    }
-    if (node.children) {
-      node.children.forEach((val) => {
-        dfs(val, data);
-      });
-    }
-  };
-  tree.forEach((val) => {
-    dfs(val as unknown as CollectionTree);
-  });
-  return treeData;
-}
 
 export default function CreateCollection() {
   const { tree, collection } = useLoaderData<{

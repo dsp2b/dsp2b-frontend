@@ -1,9 +1,8 @@
 import React, { useEffect, useRef } from "react";
 import { marked } from "marked";
-import { useLocation } from "@remix-run/react";
-import githubCss from "~/styles/github-markdown-css.css";
+import { useLocation, type LinksFunction } from "react-router";
+import githubCss from "~/styles/github-markdown-css.css?url";
 import xss, { whiteList } from "xss";
-import { LinksFunction } from "@remix-run/node";
 
 export const markdownViewLinks: LinksFunction = () => [
   { rel: "stylesheet", href: githubCss },

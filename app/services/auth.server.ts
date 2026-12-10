@@ -1,42 +1,78 @@
 // app/services/auth.server.ts
-import { Authenticator, AuthorizationError } from "remix-auth";
+import { redirect } from "react-router";
 import { sessionStorage } from "./session.server";
-import { FormStrategy } from "remix-auth-form";
 import prisma from "~/db.server";
 import { UserAuth } from "./user.server.ts";
-import { DiscordStrategy } from "remix-auth-discord";
 import { ossFileUrl } from "~/utils/utils.server";
-import { QQStrategy } from "~/utils/oauth/qq";
 import { oauth_type } from "@prisma/client";
+import {
+  discordOAuth,
+  exchangeOAuthProfile,
+  oauthStateCookie,
+  qqOAuth,
+  type OAuthProviderConfig,
+} from "~/utils/oauth/providers.server";
 
-// Create an instance of the authenticator, pass a generic with what
-// strategies will return and will store in the session
-export let authenticator = new Authenticator<UserAuth>(sessionStorage);
+export class AuthorizationError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "AuthorizationError";
+  }
+}
 
-// Tell the Authenticator to use the form strategy
-authenticator.use(
-  new FormStrategy(async ({ form }) => {
-    let username = form.get("username");
-    if (!username) {
-      throw new AuthorizationError("User is not found");
+class Authenticator {
+  // Keep exact remix-auth@3 default keys so existing _session cookies remain valid
+  readonly sessionKey = "user";
+  readonly sessionStrategyKey = "strategy";
+
+  isAuthenticated(
+    request: Request,
+    options: { failureRedirect: string }
+  ): Promise<UserAuth>;
+  isAuthenticated(request: Request): Promise<UserAuth | null>;
+  async isAuthenticated(
+    request: Request,
+    options?: { failureRedirect?: string }
+  ): Promise<UserAuth | null> {
+    const session = await sessionStorage.getSession(
+      request.headers.get("Cookie")
+    );
+    const user = (session.get(this.sessionKey) as UserAuth | undefined) ?? null;
+    if (!user && options?.failureRedirect) {
+      throw redirect(options.failureRedirect);
     }
-    const user = await prisma.user.findUnique({
-      where: { username: username.toString() },
-      select: { id: true, username: true, avatar: true },
+    return user;
+  }
+
+  async commitUserSession(
+    request: Request,
+    user: UserAuth,
+    strategy: string
+  ): Promise<string> {
+    const session = await sessionStorage.getSession(
+      request.headers.get("Cookie")
+    );
+    session.set(this.sessionKey, user);
+    session.set(this.sessionStrategyKey, strategy);
+    return sessionStorage.commitSession(session);
+  }
+
+  async logout(
+    request: Request,
+    options: { redirectTo: string }
+  ): Promise<Response> {
+    const session = await sessionStorage.getSession(
+      request.headers.get("Cookie")
+    );
+    return redirect(options.redirectTo, {
+      headers: {
+        "Set-Cookie": await sessionStorage.destroySession(session),
+      },
     });
-    if (!user) {
-      throw new AuthorizationError("User is not found");
-    }
-    return {
-      id: user.id,
-      username: user.username,
-      avatar: user.avatar,
-    } as UserAuth;
-  }),
-  // each strategy has a name and can be changed to use another one
-  // same strategy multiple times, especially useful for the OAuth2 strategy.
-  "user-pass"
-);
+  }
+}
+
+export const authenticator = new Authenticator();
 
 export async function oauthVerify(
   request: Request,
@@ -142,48 +178,37 @@ export async function oauthVerify(
   };
 }
 
-export const discordStrategy = new DiscordStrategy(
-  {
-    clientID: process.env.DISCORD_OAUTH2_CLIENT_ID!,
-    clientSecret: process.env.DISCORD_OAUTH2_CLIENT_SECRET!,
-    callbackURL: process.env.APP_DOMAIN + "/login/discord/callback",
-    // Provide all the scopes you want as an array
-    scope: ["identify", "email", "guilds"],
-  },
-  async ({
-    accessToken,
-    refreshToken,
-    extraParams,
-    profile,
-    request,
-  }): Promise<UserAuth> => {
-    return oauthVerify(request, profile.id, oauth_type.discord, {
+export async function handleOAuthCallback(
+  request: Request,
+  provider: OAuthProviderConfig,
+  oauthType: oauth_type,
+  code: string,
+  failureRedirect: string
+): Promise<Response> {
+  const clearState = await oauthStateCookie.serialize("", { maxAge: 0 });
+  const headers = new Headers();
+  headers.append("Set-Cookie", clearState);
+  try {
+    const profile = await exchangeOAuthProfile(provider, code);
+    const loginUser = await authenticator.isAuthenticated(request);
+    const user = await oauthVerify(request, profile.id, oauthType, {
       displayName: profile.displayName,
-      email: profile.emails?.[0].value,
-      photo: profile.photos?.[0].value,
+      email: profile.email,
+      photo: profile.photo,
     });
+    if (!loginUser) {
+      const setSessionCookie = await authenticator.commitUserSession(
+        request,
+        user,
+        provider.name
+      );
+      headers.append("Set-Cookie", setSessionCookie);
+    }
+    return redirect("/", { headers });
+  } catch (err) {
+    console.error(`${provider.name} OAuth callback error:`, err);
+    return redirect(failureRedirect, { headers });
   }
-);
+}
 
-authenticator.use(discordStrategy, "discord");
-
-export const qqStrategy = new QQStrategy(
-  {
-    clientID: process.env.QQ_OAUTH2_CLIENT_ID!,
-    clientSecret: process.env.QQ_OAUTH2_CLIENT_SECRET!,
-    callbackURL: process.env.APP_DOMAIN + "/login/qq/callback",
-  },
-  async ({
-    accessToken,
-    refreshToken,
-    extraParams,
-    profile,
-    request,
-  }): Promise<UserAuth> => {
-    return oauthVerify(request, profile.id, oauth_type.qq, {
-      displayName: profile.displayName,
-      photo: profile.photos?.[0].value,
-    });
-  }
-);
-authenticator.use(qqStrategy, "qq");
+export { discordOAuth, qqOAuth };

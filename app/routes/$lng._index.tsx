@@ -1,5 +1,6 @@
-import type { LoaderFunction, MetaFunction } from "@remix-run/node";
-import { json, useLoaderData } from "@remix-run/react";
+import { json } from "~/utils/httputils";
+import type { LoaderFunction, MetaFunction } from "react-router";
+import { useLoaderData } from "react-router";
 import { blueprintList } from "~/services/blueprint.server";
 import BlueprintList, { BlueprintItem } from "~/components/BlueprintList";
 import i18next from "~/i18next.server";
@@ -15,13 +16,14 @@ export const loader: LoaderFunction = async ({ request }) => {
   });
 };
 
-export const meta: MetaFunction<typeof loader> = ({ data, matches }) => {
+export const meta: MetaFunction = ({ data, matches }) => {
+  const loaderData = data as any;
   return [
     {
       title:
         "DSP2B - " +
-        (matches[0].data as any).i18n.home_subtitle +
-        (data.pageTitle ? " - " + data.pageTitle : ""),
+        ((matches[0]?.data as any)?.i18n?.home_subtitle || "") +
+        (loaderData?.pageTitle ? " - " + loaderData.pageTitle : ""),
     },
   ];
 };

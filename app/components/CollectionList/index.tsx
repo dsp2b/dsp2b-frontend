@@ -11,13 +11,13 @@ import {
   Typography,
 } from "antd";
 import { LikeOutlined } from "@ant-design/icons";
-import { Link, useLocation, useNavigate } from "@remix-run/react";
+import { Link, useLocation, useNavigate } from "react-router";
 import form from "antd/es/form";
 import dayjs from "dayjs";
 import { t } from "i18next";
 import { replaceSearchParam } from "~/utils/api";
 import { useTranslation } from "react-i18next";
-import { useLocale } from "remix-i18next";
+import { useLocale } from "remix-i18next/react";
 
 export type CollectionListItem = collection & {
   blueprint_count: number;

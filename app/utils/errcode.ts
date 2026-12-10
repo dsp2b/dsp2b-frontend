@@ -1,4 +1,4 @@
-import { json } from "@remix-run/node";
+import { json } from "./httputils";
 import i18next from "~/i18next.server";
 
 export class CodeError extends Error {

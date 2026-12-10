@@ -1,6 +1,10 @@
-import { json } from "@remix-run/node";
 import { CodeError } from "./errcode";
 import i18next from "~/i18next.server";
+
+export function json<T>(data: T, init?: number | ResponseInit): Response {
+  const responseInit = typeof init === "number" ? { status: init } : init;
+  return Response.json(data, responseInit);
+}
 
 export async function handleResp(req: Request, data: any) {
   if (data instanceof CodeError) {

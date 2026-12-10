@@ -1,6 +1,6 @@
 import { QqCircleFilled, QqOutlined } from "@ant-design/icons";
-import type { ActionFunctionArgs, LoaderFunctionArgs } from "@remix-run/node";
-import { Form as RemixForm, Link, json, useFetcher } from "@remix-run/react";
+import type { ActionFunctionArgs } from "react-router";
+import { useFetcher } from "react-router";
 import {
   RiDiscordFill,
   RiDiscordLine,
@@ -28,6 +28,7 @@ import { authenticator } from "~/services/auth.server";
 import { sessionStorage } from "~/services/session.server";
 import { UserSvc } from "~/services/user.server.ts";
 import { CodeError, errBadRequest } from "~/utils/errcode";
+import { json } from "~/utils/httputils";
 // First we create our UI with the form doing a POST and the inputs with the
 // names we are going to use in the strategy
 export default function Login() {
@@ -156,22 +157,16 @@ export async function action({ request }: ActionFunctionArgs) {
   if (!UserSvc.checkPassword(user, password.toString())) {
     return errBadRequest(request, ErrUser.PasswordIsWrong);
   }
-  const ok = await authenticator.authenticate("user-pass", request, {
-    throwOnError: false,
-  });
-  if (ok.id) {
-    let session = await sessionStorage.getSession(
-      request.headers.get("Cookie")
-    );
-    // if we do have a successRedirect, we redirect to it and set the user
-    // in the session sessionKey
-    session.set(authenticator.sessionKey, {
+  const setCookie = await authenticator.commitUserSession(
+    request,
+    {
       id: user.id,
       username: user.username,
-    });
-    session.set(authenticator.sessionStrategyKey, "user-pass");
-    return json(user, {
-      headers: { "Set-Cookie": await sessionStorage.commitSession(session) },
-    });
-  }
+      avatar: user.avatar || "",
+    },
+    "user-pass"
+  );
+  return json(user, {
+    headers: { "Set-Cookie": setCookie },
+  });
 }

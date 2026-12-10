@@ -15,14 +15,8 @@ import {
   collection,
   user,
 } from "@prisma/client";
-import {
-  ActionFunction,
-  LinksFunction,
-  LoaderFunction,
-  MetaFunction,
-  json,
-} from "@remix-run/node";
-import { Link, useLoaderData } from "@remix-run/react";
+import { ActionFunction, LinksFunction, LoaderFunction, MetaFunction } from "react-router";
+import { Link, useLoaderData } from "react-router";
 import {
   Avatar,
   Badge,
@@ -43,7 +37,7 @@ import {
 import type { MenuProps } from "antd";
 import dayjs from "dayjs";
 import { useMemo, useState } from "react";
-import CopyToClipboard from "react-copy-to-clipboard";
+import CopyToClipboard from "~/components/CopyToClipboard";
 import { useTranslation } from "react-i18next";
 import { ErrBuleprint, ErrCollection, ErrUser } from "~/code/user";
 import { BlueprintItem } from "~/components/BlueprintList";
@@ -63,8 +57,8 @@ import {
   notifyCollectionUpdate,
   ossFileUrl,
 } from "~/utils/utils.server";
-import { useLocale } from "remix-i18next";
-import { success } from "~/utils/httputils";
+import { useLocale } from "remix-i18next/react";
+import { success, json } from "~/utils/httputils";
 import { getLocale } from "~/utils/i18n";
 import { formatDate } from "~/utils/utils";
 import MarkdownView, { markdownViewLinks } from "~/components/MarkdownView";
@@ -345,10 +339,11 @@ export const loader: LoaderFunction = async ({ request, params }) => {
   });
 };
 
-export const meta: MetaFunction<typeof loader> = ({ data, matches }) => {
+export const meta: MetaFunction = ({ data }) => {
+  const loaderData = data as any;
   return [
     {
-      title: data.blueprint.title + " - DSP2B",
+      title: (loaderData?.blueprint?.title || "") + " - DSP2B",
     },
   ];
 };

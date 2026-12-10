@@ -1,5 +1,5 @@
-import { ActionFunction } from "@remix-run/node";
-import { useFetcher } from "@remix-run/react";
+import { ActionFunction } from "react-router";
+import { useFetcher } from "react-router";
 import { Button, Card, Form, Input, Space, Typography, message } from "antd";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";

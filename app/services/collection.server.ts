@@ -1,9 +1,20 @@
 import { collection } from "@prisma/client";
 import { authenticator } from "./auth.server";
+import type { UserAuth } from "./user.server.ts";
 import { errBadRequest } from "~/utils/errcode";
 import { ErrUser } from "~/code/user";
 import prisma from "~/db.server";
 import { success } from "~/utils/httputils";
+import { buildCollectionTree } from "~/utils/collection-tree";
+
+export async function collectionTree(user: UserAuth) {
+  const all = await prisma.collection.findMany({
+    where: {
+      user_id: user.id,
+    },
+  });
+  return buildCollectionTree(all);
+}
 
 export async function collectionLike(
   request: Request,

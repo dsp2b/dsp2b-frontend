@@ -1,25 +1,25 @@
-import { type LinksFunction, type LoaderFunction } from "@remix-run/node";
 import {
   Links,
-  LiveReload,
+  type LinksFunction,
+  type LoaderFunction,
   Meta,
-  MetaFunction,
+  type MetaFunction,
   Outlet,
   Scripts,
   ScrollRestoration,
-  json,
   useLoaderData,
   useLocation,
   useNavigate,
-} from "@remix-run/react";
+} from "react-router";
 import zhCN from "antd/locale/zh_CN";
 import enUS from "antd/locale/en_US";
 import MainLayout from "./components/layout/main";
 import { StyleProvider } from "@ant-design/cssinjs";
-import appCss from "./styles/app.css";
+import appCss from "./styles/app.css?url";
 import i18next from "./i18next.server";
 import { useTranslation } from "react-i18next";
-import { useChangeLanguage, useLocale } from "remix-i18next";
+import { useChangeLanguage } from "remix-i18next/react";
+import { json } from "./utils/httputils";
 import { UserContext } from "./context-manager";
 import { useState } from "react";
 import { parseCookie } from "./utils/cookie";
@@ -40,7 +40,7 @@ export const links: LinksFunction = () => [
   { rel: "stylesheet", href: "/styles/antd.min.css" },
 ];
 
-export const loader: LoaderFunction = async ({ request }) => {
+export const loader = async ({ request }: { request: Request }) => {
   // 根据路径设置语言
   let locale = getLocale(request);
   if (!locale) {
@@ -76,7 +76,7 @@ export const loader: LoaderFunction = async ({ request }) => {
     }
   }
 
-  return json({
+  return {
     locale,
     darkMode: darkMode || "light",
     styleMode: styleMode || "auto",
@@ -87,11 +87,11 @@ export const loader: LoaderFunction = async ({ request }) => {
       home_page_keyword: t("home_page_keyword"),
     },
     closeNotice,
-  });
+  };
 };
 
 export const meta: MetaFunction<typeof loader> = ({ data }) => {
-  return [{ title: data.i18n.home_subtitle + " - DSP2B" }];
+  return [{ title: (data?.i18n?.home_subtitle || "") + " - DSP2B" }];
 };
 
 export let handle = {
@@ -108,11 +108,17 @@ export default function App() {
   const location = useLocation();
   const { i18n, t } = useTranslation();
   const [closeNotice, setCloseNotice] = useState(loaderData.closeNotice);
-  const [userContext, setUserContext] = useState({
+  const [userContext, setUserContext] = useState<{
+    locale: string;
+    darkMode: "light" | "dark";
+    styleMode: "light" | "dark" | "auto";
+    user?: UserAuth;
+  }>({
     locale,
-    darkMode,
-    styleMode,
-    user,
+    darkMode: darkMode === "dark" ? "dark" : "light",
+    styleMode:
+      styleMode === "dark" || styleMode === "light" ? styleMode : "auto",
+    user: user ?? undefined,
   });
   const navigate = useNavigate();
 
@@ -162,7 +168,7 @@ export default function App() {
         >
           <StyleProvider
             hashPriority="high"
-            container={global.document && document && document.body}
+            container={typeof document !== "undefined" ? document.body : undefined}
           >
             <UserContext.Provider
               value={{
@@ -228,9 +234,12 @@ export default function App() {
                   }
                   setUserContext({
                     locale: param.locale,
-                    darkMode: param.darkMode,
-                    styleMode: param.styleMode,
-                    user: user,
+                    darkMode: param.darkMode === "dark" ? "dark" : "light",
+                    styleMode:
+                      param.styleMode === "dark" || param.styleMode === "light"
+                        ? param.styleMode
+                        : "auto",
+                    user: user ?? undefined,
                   });
                   document.cookie = "darkMode=" + param.darkMode + ";path=/";
                   document.cookie = "styleMode=" + param.styleMode + ";path=/";
@@ -251,7 +260,6 @@ export default function App() {
         </ConfigProvider>
         <ScrollRestoration />
         <Scripts />
-        <LiveReload />
       </body>
     </html>
   );

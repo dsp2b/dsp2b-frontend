@@ -1,10 +1,5 @@
-import {
-  ActionFunction,
-  LoaderFunction,
-  MetaFunction,
-  json,
-} from "@remix-run/node";
-import { useFetcher, useLoaderData } from "@remix-run/react";
+import { ActionFunction, LoaderFunction, MetaFunction } from "react-router";
+import { useFetcher, useLoaderData } from "react-router";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { PicCard } from "~/components/PicCard";
@@ -34,12 +29,12 @@ import {
   errNotFound,
 } from "~/utils/errcode";
 import { authenticator } from "~/services/auth.server";
+import { collectionTree } from "~/services/collection.server";
 import {
-  CollectionTree,
+  type CollectionTree,
   buildSelectTree,
-  collectionTree,
   expandedTreeKey,
-} from "./$lng.create.collection.$(id)";
+} from "~/utils/collection-tree";
 import { ErrBuleprint, ErrUser } from "~/code/user";
 import prisma from "~/db.server";
 import {
@@ -77,9 +72,9 @@ import { blueprint } from "@prisma/client";
 import { BlueprintItem } from "~/components/BlueprintList";
 import { upload } from "~/utils/utils.client";
 import i18next from "~/i18next.server";
-import { useLocale } from "remix-i18next";
+import { useLocale } from "remix-i18next/react";
 import { getLocale } from "~/utils/i18n";
-import { success } from "~/utils/httputils";
+import { success, json } from "~/utils/httputils";
 import { jsonData, notifyCollectionUpdate } from "~/utils/utils.server";
 
 export const loader: LoaderFunction = async ({ request, params }) => {
@@ -120,10 +115,11 @@ export const loader: LoaderFunction = async ({ request, params }) => {
   });
 };
 
-export const meta: MetaFunction<typeof loader> = ({ data }) => {
+export const meta: MetaFunction = ({ data }) => {
+  const loaderData = data as any;
   return [
     {
-      title: data.i18n.title + " - DSP2B",
+      title: (loaderData?.i18n?.title || "") + " - DSP2B",
     },
   ];
 };

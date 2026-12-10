@@ -1,5 +1,5 @@
-import { LoaderFunction } from '@remix-run/node';
-import { i18nRedirect } from '~/utils/i18n';
+import { LoaderFunction } from "react-router";
+import { i18nRedirect } from "~/utils/i18n.server";
 
 export const loader: LoaderFunction = i18nRedirect;
 

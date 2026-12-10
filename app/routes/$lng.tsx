@@ -1,5 +1,6 @@
-import { LoaderFunction, json } from '@remix-run/node';
-import { Outlet, isRouteErrorResponse, useRouteError } from '@remix-run/react';
+import { json } from "~/utils/httputils";
+import { LoaderFunction } from "react-router";
+import { Outlet, isRouteErrorResponse, useRouteError } from "react-router";
 import { Typography } from 'antd';
 import { getLocale } from '~/utils/i18n';
 

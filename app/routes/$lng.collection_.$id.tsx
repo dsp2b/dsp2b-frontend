@@ -1,3 +1,4 @@
+import { json } from "~/utils/httputils";
 import {
   DownloadOutlined,
   EditOutlined,
@@ -7,19 +8,13 @@ import {
   UpOutlined,
 } from "@ant-design/icons";
 import { collection, collection_like } from "@prisma/client";
-import {
-  ActionFunction,
-  LinksFunction,
-  LoaderFunction,
-  MetaFunction,
-  json,
-} from "@remix-run/node";
-import { Link, useLoaderData, useNavigate } from "@remix-run/react";
+import { ActionFunction, LinksFunction, LoaderFunction, MetaFunction } from "react-router";
+import { Link, useLoaderData, useNavigate } from "react-router";
 import { Button, Card, Radio, Typography, message } from "antd";
 import { useTranslation } from "react-i18next";
 import { ErrCollection } from "~/code/user";
 import BlueprintList, { BlueprintItem } from "~/components/BlueprintList";
-import { CopyToClipboard } from "react-copy-to-clipboard";
+import { CopyToClipboard } from "~/components/CopyToClipboard";
 import CollectionFolder from "~/components/CollectionFolder";
 import prisma from "~/db.server";
 import { authenticator } from "~/services/auth.server";
@@ -30,7 +25,7 @@ import { collectionLike } from "~/services/collection.server";
 import { routeToUrl, useRequest } from "~/utils/api";
 import { useState } from "react";
 import i18next from "~/i18next.server";
-import { useLocale } from "remix-i18next";
+import { useLocale } from "remix-i18next/react";
 import { getLocale } from "~/utils/i18n";
 import MarkdownView, { markdownViewLinks } from "~/components/MarkdownView";
 
@@ -112,10 +107,15 @@ export const loader: LoaderFunction = async ({ request, params }) => {
   });
 };
 
-export const meta: MetaFunction<typeof loader> = ({ data, matches }) => {
+export const meta: MetaFunction = ({ data }) => {
+  const loaderData = data as any;
   return [
     {
-      title: data.collection.title + " - " + data.i18n.collection + " - DSP2B",
+      title:
+        (loaderData?.collection?.title || "") +
+        " - " +
+        (loaderData?.i18n?.collection || "") +
+        " - DSP2B",
     },
   ];
 };
