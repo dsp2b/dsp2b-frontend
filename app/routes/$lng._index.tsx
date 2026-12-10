@@ -16,13 +16,13 @@ export const loader: LoaderFunction = async ({ request }) => {
   });
 };
 
-export const meta: MetaFunction = ({ data, matches }) => {
-  const loaderData = data as any;
+export const meta: MetaFunction = ({ loaderData: rawData, matches }) => {
+  const loaderData = rawData as any;
   return [
     {
       title:
         "DSP2B - " +
-        ((matches[0]?.data as any)?.i18n?.home_subtitle || "") +
+        ((matches[0]?.loaderData as any)?.i18n?.home_subtitle || "") +
         (loaderData?.pageTitle ? " - " + loaderData.pageTitle : ""),
     },
   ];

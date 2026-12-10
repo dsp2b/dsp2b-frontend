@@ -24,7 +24,7 @@ import DSPCover, { DSPProduct } from "../DSPCover";
 import { CopyOutlined, DownOutlined, LikeOutlined } from "@ant-design/icons";
 import { Building, Collection, Product } from "~/services/blueprint.server";
 import { ResponsePromise, replaceSearchParam, request } from "~/utils/api";
-import { useLocale } from "remix-i18next/react";
+import { useLocale } from "~/utils/i18n";
 import copy from "copy-to-clipboard";
 import { icons } from "antd/es/image/PreviewGroup";
 import { buildEditorUrl } from "~/utils/editor";

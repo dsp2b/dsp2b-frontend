@@ -44,8 +44,8 @@ export const loader: LoaderFunction = async ({ request, params }) => {
   });
 };
 
-export const meta: MetaFunction = ({ data, location }) => {
-  const loaderData = data as any;
+export const meta: MetaFunction = ({ loaderData: rawData, location }) => {
+  const loaderData = rawData as any;
   let title = loaderData?.pageUser?.username || "";
   if (location.pathname.endsWith("collection")) {
     title += " - " + (loaderData?.i18n?.collection || "");

@@ -2,7 +2,7 @@ import { useFetcher } from "react-router";
 import { Avatar, Button, Popover } from "antd";
 import { ReactNode, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useLocale } from "remix-i18next/react";
+import { useLocale } from "~/utils/i18n";
 import {
   GetRecipePanel,
   GetRecipePanelResponse,

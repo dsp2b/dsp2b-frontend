@@ -18,10 +18,8 @@ import { StyleProvider } from "@ant-design/cssinjs";
 import appCss from "./styles/app.css?url";
 import i18next from "./i18next.server";
 import { useTranslation } from "react-i18next";
-import { useChangeLanguage } from "remix-i18next/react";
-import { json } from "./utils/httputils";
 import { UserContext } from "./context-manager";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { parseCookie } from "./utils/cookie";
 import { authenticator } from "./services/auth.server";
 import { Alert, Button, ConfigProvider, message, theme } from "antd";
@@ -90,8 +88,8 @@ export const loader = async ({ request }: { request: Request }) => {
   };
 };
 
-export const meta: MetaFunction<typeof loader> = ({ data }) => {
-  return [{ title: (data?.i18n?.home_subtitle || "") + " - DSP2B" }];
+export const meta: MetaFunction<typeof loader> = ({ loaderData }) => {
+  return [{ title: (loaderData?.i18n?.home_subtitle || "") + " - DSP2B" }];
 };
 
 export let handle = {
@@ -122,7 +120,11 @@ export default function App() {
   });
   const navigate = useNavigate();
 
-  useChangeLanguage(userContext.locale);
+  useEffect(() => {
+    if (i18n.language !== userContext.locale) {
+      i18n.changeLanguage(userContext.locale);
+    }
+  }, [userContext.locale, i18n]);
 
   dayjs.locale(locale.toLocaleLowerCase());
   dayjs.extend(relativeTime);
@@ -167,7 +169,7 @@ export default function App() {
           }}
         >
           <StyleProvider
-            hashPriority="high"
+            layer
             container={typeof document !== "undefined" ? document.body : undefined}
           >
             <UserContext.Provider
@@ -180,7 +182,7 @@ export default function App() {
             >
               {!closeNotice && (
                 <Alert
-                  message={
+                  title={
                     <>
                       {t("new_feature")}
                       <Button

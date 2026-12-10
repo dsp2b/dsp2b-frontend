@@ -28,8 +28,7 @@ import {
   Typography,
   message,
 } from "antd";
-import { useLocale } from "remix-i18next/react";
-import { getLocale } from "~/utils/i18n";
+import { getLocale, useLocale } from "~/utils/i18n";
 import { useRequest } from "~/utils/api";
 import i18next from "~/i18next.server";
 import { deleteBlueprint } from "~/services/blueprint.server";
@@ -207,8 +206,8 @@ export const action: ActionFunction = async ({ request, params }) => {
   return result;
 };
 
-export const meta: MetaFunction = ({ data }) => {
-  const loaderData = data as any;
+export const meta: MetaFunction = ({ loaderData: rawData }) => {
+  const loaderData = rawData as any;
   return [
     {
       title: (loaderData?.i18n?.title || "") + " - DSP2B",

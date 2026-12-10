@@ -3,7 +3,7 @@ import { LoaderFunction, redirect } from "react-router";
 import { Link, useLoaderData } from "react-router";
 import { Button, Card } from "antd";
 import { useTranslation } from "react-i18next";
-import { useLocale } from "remix-i18next/react";
+import { useLocale } from "~/utils/i18n";
 import CollectionFolder, {
   CollectionFolderItem,
 } from "~/components/CollectionFolder";

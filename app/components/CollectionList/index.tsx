@@ -17,7 +17,7 @@ import dayjs from "dayjs";
 import { t } from "i18next";
 import { replaceSearchParam } from "~/utils/api";
 import { useTranslation } from "react-i18next";
-import { useLocale } from "remix-i18next/react";
+import { useLocale } from "~/utils/i18n";
 
 export type CollectionListItem = collection & {
   blueprint_count: number;

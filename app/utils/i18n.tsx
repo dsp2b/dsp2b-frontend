@@ -1,4 +1,10 @@
+import { useTranslation } from "react-i18next";
 import i18n from "~/i18n";
+
+export function useLocale(): string {
+  const { i18n: i18nInstance } = useTranslation();
+  return i18nInstance.language || i18n.fallbackLng;
+}
 
 export const lngMap: {
   [key: string]: {

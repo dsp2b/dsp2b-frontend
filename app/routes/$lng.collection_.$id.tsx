@@ -25,8 +25,7 @@ import { collectionLike } from "~/services/collection.server";
 import { routeToUrl, useRequest } from "~/utils/api";
 import { useState } from "react";
 import i18next from "~/i18next.server";
-import { useLocale } from "remix-i18next/react";
-import { getLocale } from "~/utils/i18n";
+import { getLocale, useLocale } from "~/utils/i18n";
 import MarkdownView, { markdownViewLinks } from "~/components/MarkdownView";
 
 export const links: LinksFunction = () => {
@@ -107,8 +106,8 @@ export const loader: LoaderFunction = async ({ request, params }) => {
   });
 };
 
-export const meta: MetaFunction = ({ data }) => {
-  const loaderData = data as any;
+export const meta: MetaFunction = ({ loaderData: rawData }) => {
+  const loaderData = rawData as any;
   return [
     {
       title:

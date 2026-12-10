@@ -1,6 +1,6 @@
-import "dayjs/locale/en";
-import "dayjs/locale/zh-cn";
-import "dayjs/locale/zh-tw";
+import "dayjs/locale/en.js";
+import "dayjs/locale/zh-cn.js";
+import "dayjs/locale/zh-tw.js";
 
 export default {
   // This is the list of languages your application supports

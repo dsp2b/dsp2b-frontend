@@ -18,8 +18,8 @@ export const loader: LoaderFunction = async ({ request }) => {
   });
 };
 
-export const meta: MetaFunction = ({ data }) => {
-  const loaderData = data as any;
+export const meta: MetaFunction = ({ loaderData: rawData }) => {
+  const loaderData = rawData as any;
   return [
     {
       title:
