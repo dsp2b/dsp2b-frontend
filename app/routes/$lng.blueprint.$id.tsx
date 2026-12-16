@@ -15,7 +15,7 @@ import {
   collection,
   user,
 } from "@prisma/client";
-import { ActionFunction, LinksFunction, LoaderFunction, MetaFunction } from "react-router";
+import { LinksFunction, LoaderFunction, MetaFunction } from "react-router";
 import { Link, useLoaderData } from "react-router";
 import {
   Avatar,
@@ -39,7 +39,7 @@ import dayjs from "dayjs";
 import { useMemo, useState } from "react";
 import CopyToClipboard from "~/components/CopyToClipboard";
 import { useTranslation } from "react-i18next";
-import { ErrBuleprint, ErrCollection, ErrUser } from "~/code/user";
+import { ErrBuleprint } from "~/code/user";
 import { BlueprintItem } from "~/components/BlueprintList";
 import DSPCover from "~/components/DSPCover";
 import prisma from "~/db.server";
@@ -48,16 +48,11 @@ import {
   Building,
   blueprintBuildings,
   iconMap,
-  postLike,
 } from "~/services/blueprint.server";
 import { useRequest } from "~/utils/api";
-import { errBadRequest, errNotFound } from "~/utils/errcode";
-import {
-  jsonData,
-  notifyCollectionUpdate,
-  ossFileUrl,
-} from "~/utils/utils.server";
-import { success, json } from "~/utils/httputils";
+import { errNotFound } from "~/utils/errcode";
+import { ossFileUrl } from "~/utils/utils.server";
+import { json } from "~/utils/httputils";
 import { getLocale, useLocale } from "~/utils/i18n";
 import { formatDate } from "~/utils/utils";
 import MarkdownView, { markdownViewLinks } from "~/components/MarkdownView";
@@ -68,109 +63,6 @@ type ItemType = NonNullable<MenuProps["items"]>[number];
 
 export const links: LinksFunction = () => {
   return markdownViewLinks();
-};
-
-export const action: ActionFunction = async ({ request, params }) => {
-  const id = params["id"];
-  const data = await jsonData<{
-    action: string;
-    like: boolean;
-    checked: "add" | "remove";
-    collection_id: string;
-  }>(request);
-  const blueprint = await prisma.blueprint.findUnique({
-    where: {
-      id: id,
-    },
-  });
-  if (!blueprint) {
-    return errNotFound(request, ErrBuleprint.NotFound);
-  }
-  switch (data.action) {
-    case "replace":
-      const resp = await fetch(
-        process.env.RPC_URL + "/blueprint/" + id + "/replace",
-        {
-          method: "POST",
-          body: JSON.stringify(data),
-          headers: {
-            "Content-Type": "application/json",
-          },
-        }
-      );
-      // 复制次数+1
-      await prisma.blueprint.update({
-        where: {
-          id: blueprint.id,
-        },
-        data: {
-          copy_count: {
-            increment: 1,
-          },
-        },
-      });
-      return resp;
-    case "like":
-      return postLike(request, blueprint, data.like);
-    case "collect":
-      const user = await authenticator.isAuthenticated(request);
-      if (!user) {
-        return errBadRequest(request, ErrUser.UserNotLogin);
-      }
-      // 加入收藏
-      // 判断收藏集合法
-      const collection = await prisma.collection.findUnique({
-        where: {
-          id: data.collection_id,
-        },
-      });
-      if (!collection || collection.user_id != user.id) {
-        return errBadRequest(request, ErrCollection.NotFound);
-      }
-      // 判断收藏数大于100
-      const count = await prisma.blueprint_collection.count({
-        where: {
-          collection_id: data.collection_id,
-        },
-      });
-      if (count > 100) {
-        return errBadRequest(request, ErrBuleprint.CollectionCountLimit);
-      }
-      switch (data.checked) {
-        case "add":
-          await prisma.blueprint_collection.create({
-            data: {
-              blueprint_id: blueprint.id,
-              collection_id: data.collection_id,
-            },
-          });
-          break;
-        case "remove":
-          await prisma.blueprint_collection.deleteMany({
-            where: {
-              blueprint_id: blueprint.id,
-              collection_id: data.collection_id,
-            },
-          });
-          break;
-      }
-      // 通知更新
-      notifyCollectionUpdate(data.collection_id, blueprint.id);
-      return success();
-    case "copy":
-      await prisma.blueprint.update({
-        where: {
-          id: blueprint.id,
-        },
-        data: {
-          copy_count: {
-            increment: 1,
-          },
-        },
-      });
-      return success();
-  }
-  return errBadRequest(request, -1);
 };
 
 export const loader: LoaderFunction = async ({ request, params }) => {
@@ -192,45 +84,7 @@ export const loader: LoaderFunction = async ({ request, params }) => {
     },
   })) as BlueprintItem;
   if (!blueprint) {
-    return errNotFound(request, ErrBuleprint.NotFound);
-  }
-  const url = new URL(request.url);
-  const action = url.searchParams.get("action");
-  if (action === "collect" && user) {
-    // 查询是否已经收藏与收藏列表
-    const keyword = url.searchParams.get("keyword") || "";
-    const collection = await prisma.collection.findMany({
-      where: {
-        user_id: user.id,
-        title: {
-          contains: keyword,
-        },
-      },
-      include: {
-        blueprint_collection: {
-          where: {
-            blueprint_id: blueprint.id,
-          },
-          orderBy: {
-            createtime: "asc",
-          },
-        },
-      },
-      take: 10,
-    });
-    return json({ collection });
-  }
-  if (action === "copy") {
-    await prisma.blueprint.update({
-      where: {
-        id: blueprint.id,
-      },
-      data: {
-        copy_count: {
-          increment: 1,
-        },
-      },
-    });
+    throw await errNotFound(request, ErrBuleprint.NotFound);
   }
   const products = await prisma.blueprint_product.findMany({
     where: {
@@ -369,10 +223,10 @@ export default function Blueprint() {
   const { t } = useTranslation();
   const [likeCount, setLikeCount] = useState(loader.like_count);
   const [isLike, setIsLike] = useState(loader.is_like);
-  const likeReq = useRequest("blueprint.$id");
-  const collections = [...loader.collections].splice(0, 2);
+  const likeReq = useRequest("/web-api/blueprint/:id");
+  const collections = (loader.collections ?? []).slice(0, 2);
   const buildings = loader.buildings;
-  const reqSelfCollection = useRequest<collectItem[]>("blueprint.$id");
+  const reqSelfCollection = useRequest<collectItem[]>("/web-api/blueprint/:id");
   const uLocale = "/" + useLocale();
   const [openReplacePanel, setOpenReplacePanel] = useState(false);
 
@@ -388,7 +242,7 @@ export default function Blueprint() {
           params: {
             id: loader.blueprint.id,
           },
-          search: "action=collect&keyword=" + value,
+          search: "action=collect&keyword=" + encodeURIComponent(value),
           method: "GET",
         })
         .then(async (resp) => {

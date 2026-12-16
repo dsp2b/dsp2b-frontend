@@ -22,7 +22,7 @@ export const loader: LoaderFunction = async ({ request, params }) => {
     id = user?.id;
   }
   if (!id) {
-    return errNotFound(request, ErrUser.UserNotExist);
+    throw await errNotFound(request, ErrUser.UserNotExist);
   }
   const pageUser = await prisma.user.findUnique({
     where: {
@@ -30,7 +30,7 @@ export const loader: LoaderFunction = async ({ request, params }) => {
     },
   });
   if (!pageUser) {
-    return json({});
+    throw await errNotFound(request, ErrUser.UserNotExist);
   }
   pageUser.avatar = ossFileUrl(pageUser.avatar);
 

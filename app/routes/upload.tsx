@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { ErrBuleprint, ErrUser } from "~/code/user";
 import { authenticator } from "~/services/auth.server";
 import { LimitSvc } from "~/services/limit.server";
+import { checkSameOrigin } from "~/utils/csrf.server";
 import { errBadRequest } from "~/utils/errcode";
 import { putObject } from "~/utils/storage.server";
 
@@ -12,6 +13,10 @@ const MAX_UPLOAD_SIZE = 1024 * 1024 * 4;
 const ALLOWED_EXT = ["jpg", "jpeg", "png", "gif"];
 
 export const action: ActionFunction = async ({ request }) => {
+  const csrfError = checkSameOrigin(request);
+  if (csrfError) {
+    return csrfError;
+  }
   const user = await authenticator.isAuthenticated(request);
   if (!user) {
     return json({});

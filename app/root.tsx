@@ -1,4 +1,5 @@
 import {
+  isRouteErrorResponse,
   Links,
   type LinksFunction,
   type LoaderFunction,
@@ -10,6 +11,7 @@ import {
   useLoaderData,
   useLocation,
   useNavigate,
+  useRouteError,
 } from "react-router";
 import zhCN from "antd/locale/zh_CN";
 import enUS from "antd/locale/en_US";
@@ -261,6 +263,44 @@ export default function App() {
           </StyleProvider>
         </ConfigProvider>
         <ScrollRestoration />
+        <Scripts />
+      </body>
+    </html>
+  );
+}
+
+export function ErrorBoundary() {
+  const error = useRouteError();
+  let title = "Application Error";
+  let detail = "Something went wrong.";
+  if (isRouteErrorResponse(error)) {
+    title = `${error.status} ${error.statusText || ""}`.trim();
+    detail =
+      typeof error.data === "string"
+        ? error.data
+        : error.data?.msg || error.statusText || detail;
+  } else if (error instanceof Error) {
+    detail = error.message;
+  }
+  return (
+    <html lang="en">
+      <head>
+        <meta charSet="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <title>{title} - DSP2B</title>
+        <Links />
+      </head>
+      <body className="flex min-h-screen items-center justify-center p-6">
+        <div className="max-w-md text-center space-y-4">
+          <h1 className="text-2xl font-semibold">{title}</h1>
+          <p className="text-gray-600">{detail}</p>
+          <a
+            href="/"
+            className="inline-block rounded bg-blue-600 px-4 py-2 text-white"
+          >
+            Back to Home
+          </a>
+        </div>
         <Scripts />
       </body>
     </html>

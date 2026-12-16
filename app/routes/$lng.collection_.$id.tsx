@@ -8,7 +8,7 @@ import {
   UpOutlined,
 } from "@ant-design/icons";
 import { collection, collection_like } from "@prisma/client";
-import { ActionFunction, LinksFunction, LoaderFunction, MetaFunction } from "react-router";
+import { LinksFunction, LoaderFunction, MetaFunction } from "react-router";
 import { Link, useLoaderData, useNavigate } from "react-router";
 import { Button, Card, Radio, Typography, message } from "antd";
 import { useTranslation } from "react-i18next";
@@ -20,9 +20,8 @@ import prisma from "~/db.server";
 import { authenticator } from "~/services/auth.server";
 import { errBadRequest, errNotFound } from "~/utils/errcode";
 import { blueprintList } from "~/services/blueprint.server";
-import { jsonData, ossFileUrl } from "~/utils/utils.server";
-import { collectionLike } from "~/services/collection.server";
-import { routeToUrl, useRequest } from "~/utils/api";
+import { ossFileUrl } from "~/utils/utils.server";
+import { useRequest } from "~/utils/api";
 import { useState } from "react";
 import i18next from "~/i18next.server";
 import { getLocale, useLocale } from "~/utils/i18n";
@@ -35,8 +34,6 @@ export const links: LinksFunction = () => {
 export const loader: LoaderFunction = async ({ request, params }) => {
   const user = await authenticator.isAuthenticated(request);
   const id = params["id"];
-  const url = new URL(request.url);
-  const action = url.searchParams.get("action");
   const collection = await prisma.collection.findUnique({
     where: {
       id: id,
@@ -51,12 +48,12 @@ export const loader: LoaderFunction = async ({ request, params }) => {
     },
   });
   if (!collection) {
-    return errNotFound(request, ErrCollection.NotFound);
+    throw await errNotFound(request, ErrCollection.NotFound);
   }
   collection.download_file = ossFileUrl(collection.download_file);
   const self = user && user.id == collection.user_id;
   if (!self && collection.public !== 1) {
-    return errBadRequest(request, ErrCollection.NotFound);
+    throw await errBadRequest(request, ErrCollection.NotFound);
   }
   const subCollection = await prisma.collection.findMany({
     where: {
@@ -119,29 +116,6 @@ export const meta: MetaFunction = ({ loaderData: rawData }) => {
   ];
 };
 
-export const action: ActionFunction = async ({ request, params }) => {
-  const user = await authenticator.isAuthenticated(request);
-  const id = params["id"];
-  const data = await jsonData<{ action: string; like: boolean }>(request);
-  const collection = await prisma.collection.findUnique({
-    where: {
-      id: id,
-    },
-  });
-  if (!collection) {
-    return errNotFound(request, ErrCollection.NotFound);
-  }
-  const self = user && user.id == collection.user_id;
-  if (!self && collection.public !== 1) {
-    return errBadRequest(request, ErrCollection.NotFound);
-  }
-  switch (data.action) {
-    case "like":
-      return collectionLike(request, collection, data.like);
-  }
-  return errBadRequest(request, -1);
-};
-
 export default function Collection() {
   const loader = useLoaderData<{
     collection: collection;
@@ -156,7 +130,7 @@ export default function Collection() {
   const { t } = useTranslation();
   const [likeCount, setLikeCount] = useState(loader.like_count);
   const [isLike, setIsLike] = useState(loader.is_like);
-  const likeReq = useRequest("collection_.$id");
+  const likeReq = useRequest("/web-api/collection/:id");
   const navigate = useNavigate();
   const locale = useLocale();
   const uLocale = "/" + locale;

@@ -1,6 +1,6 @@
 import { PlusOutlined } from "@ant-design/icons";
-import { ActionFunction, LoaderFunction } from "react-router";
-import { useFetcher, useLoaderData } from "react-router";
+import { LoaderFunction } from "react-router";
+import { useLoaderData } from "react-router";
 import {
   RiDiscordFill,
   RiDiscordLine,
@@ -21,16 +21,13 @@ import {
 } from "antd";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ErrUser } from "~/code/user";
 import prisma from "~/db.server";
 import { authenticator } from "~/services/auth.server";
-import { UserSvc } from "~/services/user.server.ts";
 import { useRequest } from "~/utils/api";
-import { errBadRequest } from "~/utils/errcode";
-import { success, json } from "~/utils/httputils";
+import { json } from "~/utils/httputils";
 import { getLocale } from "~/utils/i18n";
 import { upload } from "~/utils/utils.client";
-import { jsonData, ossFileUrl } from "~/utils/utils.server";
+import { ossFileUrl } from "~/utils/utils.server";
 
 type LoaderData = {
   id: string;
@@ -41,66 +38,6 @@ type LoaderData = {
     discord?: { bind: boolean };
     qq?: { bind: boolean };
   };
-};
-
-export const action: ActionFunction = async ({ request }) => {
-  const uLocale = "/" + getLocale(request);
-  const user = await authenticator.isAuthenticated(request, {
-    failureRedirect: uLocale + "/login",
-  });
-  const m = await prisma.user.findUnique({
-    where: {
-      id: user.id,
-    },
-  });
-  if (!m) {
-    return errBadRequest(request, ErrUser.UserNotExist);
-  }
-  const data = await jsonData<{
-    action?: "avatar";
-    url?: string;
-    description: string;
-    password?: string;
-    new_password?: string;
-    repassword?: string;
-  }>(request);
-  if (data.action === "avatar" && data.url) {
-    // 判断url前缀
-    await prisma.user.update({
-      where: { id: user.id },
-      data: { avatar: data.url },
-    });
-    return success({
-      url: ossFileUrl(data.url),
-    });
-  }
-  if (data.new_password) {
-    // 修改密码, 确认密码
-    if (data.new_password !== data.repassword) {
-      return errBadRequest(request, ErrUser.PasswordNotMatch);
-    }
-    if (!UserSvc.isStrongPassword(data.new_password)) {
-      return errBadRequest(request, ErrUser.PasswordTooSimple);
-    }
-    if (m?.password) {
-      if (!data.password) {
-        return errBadRequest(request, ErrUser.PasswordIsWrong);
-      }
-      if (!UserSvc.checkPassword(m, data.password)) {
-        return errBadRequest(request, ErrUser.PasswordIsWrong);
-      }
-    }
-    m.password = await UserSvc.hashPassword(data.new_password);
-  }
-  m.description = data.description;
-  await prisma.user.update({
-    where: { id: user.id },
-    data: {
-      description: data.description,
-      password: m.password,
-    },
-  });
-  return success();
 };
 
 export const loader: LoaderFunction = async ({ request }) => {
@@ -114,7 +51,7 @@ export const loader: LoaderFunction = async ({ request }) => {
     },
   });
   if (!m) {
-    return json({}, { status: 404 });
+    throw new Response("Not Found", { status: 404 });
   }
   const oauth: any = {};
   // 判断是否绑定了discord
@@ -144,7 +81,7 @@ export default function Edit() {
   const [avatar, setAvatar] = useState<string>(loader.avatar);
   const { t } = useTranslation();
   const [form] = Form.useForm();
-  const fetcher = useRequest<any>("user.edit");
+  const fetcher = useRequest<any>("/web-api/user/edit");
   return (
     <Card>
       <Form

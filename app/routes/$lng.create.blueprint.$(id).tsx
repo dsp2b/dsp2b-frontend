@@ -18,7 +18,6 @@ import {
   parseBlueprint,
   Icons,
   iconMap,
-  deleteBlueprint,
   ParseBlueprint,
 } from "~/services/blueprint.server";
 import { useRequest } from "~/utils/api";
@@ -73,8 +72,8 @@ import { BlueprintItem } from "~/components/BlueprintList";
 import { upload } from "~/utils/utils.client";
 import i18next from "~/i18next.server";
 import { getLocale, useLocale } from "~/utils/i18n";
-import { success, json } from "~/utils/httputils";
-import { jsonData, notifyCollectionUpdate } from "~/utils/utils.server";
+import { json } from "~/utils/httputils";
+import { notifyCollectionUpdate } from "~/utils/utils.server";
 
 export const loader: LoaderFunction = async ({ request, params }) => {
   const uLocale = "/" + getLocale(request);
@@ -90,7 +89,7 @@ export const loader: LoaderFunction = async ({ request, params }) => {
       },
     })) as BlueprintItem;
     if (!blueprint || user.id != blueprint.user_id) {
-      return errNotFound(request, ErrBuleprint.NotFound);
+      throw await errNotFound(request, ErrBuleprint.NotFound);
     }
     const svc = new BlueprintSvc(blueprint);
     blueprint.tags = blueprintTags(blueprint.tags_id);
@@ -127,203 +126,6 @@ export const action: ActionFunction = async ({ request, params }) => {
   const uLocale = "/" + getLocale(request);
   try {
     if (request.method === "POST") {
-      const url = new URL(request.url);
-      const action = url.searchParams.get("action");
-      if (action) {
-        if (action == "parse") {
-          const data = await jsonData<{ blueprint: string }>(request);
-          return await parseBlueprint(data.blueprint);
-        } else if (action == "recipe_panel") {
-          const resp = await fetch(
-            process.env.RPC_URL! + "/blueprint/recipe_panel",
-            {
-              method: "GET",
-              headers: {
-                "Content-Type": "application/json",
-              },
-            }
-          );
-          return resp;
-        }
-      } else {
-        const user = await authenticator.isAuthenticated(request, {
-          failureRedirect: uLocale + "/login",
-        });
-        if (!user) {
-          return errBadRequest(request, ErrUser.UserNotLogin);
-        }
-        const id = params["id"];
-        let oldBlueprint: blueprint | null = null;
-        if (id) {
-          oldBlueprint = await prisma.blueprint.findUnique({
-            where: {
-              id: id,
-            },
-          });
-          if (!oldBlueprint || user.id != oldBlueprint.user_id) {
-            return errNotFound(request, ErrBuleprint.NotFound);
-          }
-        }
-        const data = (await request.json()) as {
-          title: string;
-          description: string;
-          blueprint: string;
-          pic_list?: string[];
-          original?: boolean;
-          tags?: Array<{ item_id: number }>;
-          products?: Product[];
-          collections?: string[];
-        };
-        // 校验蓝图集
-        if (data.collections) {
-          const collections = await prisma.collection.findMany({
-            where: {
-              user_id: user.id,
-              id: {
-                in: data.collections,
-              },
-            },
-          });
-          if (collections.length != data.collections.length) {
-            return errBadRequest(request, ErrBuleprint.CollectionInvalid);
-          }
-        }
-        const resp = await parseBlueprint(data.blueprint);
-        if (resp.status != 200) {
-          return errBadRequest(request, ErrBuleprint.BlueprintInvalid);
-        }
-        const respData = (await resp.json()) as ParseBlueprintResponse;
-        if (data.title.length > 40 || data.title.length < 1) {
-          return errBadRequest(request, ErrBuleprint.TitleInvalid);
-        }
-        if (data.description.length > 1024 * 1024 * 100) {
-          return errBadRequest(request, ErrBuleprint.DescriptionInvalid);
-        }
-        if (data.pic_list && data.pic_list.length > 10) {
-          return errBadRequest(request, ErrBuleprint.PicListInvalid);
-        }
-        let icons: Icons | null;
-        if (respData.data.blueprint.Layout) {
-          icons = {
-            Layout: respData.data.blueprint.Layout,
-            Icon0: iconMap.get(respData.data.blueprint.Icon0),
-            Icon1: iconMap.get(respData.data.blueprint.Icon1),
-            Icon2: iconMap.get(respData.data.blueprint.Icon2),
-            Icon3: iconMap.get(respData.data.blueprint.Icon3),
-            Icon4: iconMap.get(respData.data.blueprint.Icon4),
-            Icon5: iconMap.get(respData.data.blueprint.Icon5),
-          };
-          if (
-            !icons.Icon0 &&
-            !icons.Icon1 &&
-            !icons.Icon2 &&
-            !icons.Icon3 &&
-            !icons.Icon4 &&
-            !icons.Icon5
-          ) {
-            icons = null;
-          }
-        }
-        return prisma
-          .$transaction(
-            async (tx) => {
-              const tags: Array<number> = [];
-              data.tags &&
-                data.tags.forEach((val) => {
-                  tags.push(val.item_id);
-                });
-              let blueprint: blueprint;
-              if (!oldBlueprint) {
-                blueprint = await tx.blueprint.create({
-                  data: {
-                    title: data.title,
-                    description: data.description,
-                    blueprint: data.blueprint,
-                    tags_id: tags,
-                    pic_list: data.pic_list || [],
-                    original: data.original ? 1 : 2,
-                    user_id: user.id,
-                    game_version: respData.data.blueprint.GameVersion,
-                    buildings: JSON.stringify(
-                      normalizeBuildings(respData.data.buildings)
-                    ),
-                    icons: icons ? JSON.stringify(icons) : null,
-                  },
-                });
-              } else {
-                // 清理老数据
-                await tx.blueprint_collection.deleteMany({
-                  where: {
-                    collection: {
-                      user_id: user.id,
-                    },
-                    blueprint_id: oldBlueprint.id,
-                  },
-                });
-                await tx.blueprint_product.deleteMany({
-                  where: {
-                    blueprint_id: oldBlueprint.id,
-                  },
-                });
-                blueprint = await tx.blueprint.update({
-                  where: {
-                    id: oldBlueprint.id,
-                  },
-                  data: {
-                    title: data.title,
-                    description: data.description,
-                    blueprint: data.blueprint,
-                    tags_id: tags,
-                    pic_list: data.pic_list,
-                    original: data.original ? 1 : 2,
-                    user_id: user.id,
-                    game_version: respData.data.blueprint.GameVersion,
-                    buildings: JSON.stringify(
-                      normalizeBuildings(respData.data.buildings)
-                    ),
-                    updatetime: new Date(),
-                    icons: icons ? JSON.stringify(icons) : null,
-                  },
-                });
-              }
-              if (data.products) {
-                await Promise.all(
-                  data.products.map((val) => {
-                    return tx.blueprint_product
-                      .create({
-                        data: {
-                          blueprint_id: blueprint.id,
-                          item_id: val.item_id,
-                          count: val.count,
-                        },
-                      })
-                      .then((p) => p.id);
-                  })
-                );
-              }
-              // 关联蓝图集
-              data.collections &&
-                data.collections.length &&
-                (await tx.blueprint_collection.createMany({
-                  data: data.collections.map((val) => {
-                    // 通知更新
-                    notifyCollectionUpdate(val, blueprint.id);
-                    return {
-                      blueprint_id: blueprint.id,
-                      collection_id: val,
-                    };
-                  }),
-                }));
-
-              return blueprint;
-            },
-            { timeout: 60 * 1000 }
-          )
-          .then((resp) => {
-            return { id: resp.id };
-          });
-      }
-    } else if (request.method === "DELETE") {
       const user = await authenticator.isAuthenticated(request, {
         failureRedirect: uLocale + "/login",
       });
@@ -331,31 +133,175 @@ export const action: ActionFunction = async ({ request, params }) => {
         return errBadRequest(request, ErrUser.UserNotLogin);
       }
       const id = params["id"];
+      let oldBlueprint: blueprint | null = null;
       if (id) {
-        // 搜寻蓝图
-        const blueprint = await prisma.blueprint.findUnique({
+        oldBlueprint = await prisma.blueprint.findUnique({
           where: {
             id: id,
           },
         });
-        if (!blueprint || blueprint.user_id != user.id) {
+        if (!oldBlueprint || user.id != oldBlueprint.user_id) {
           return errNotFound(request, ErrBuleprint.NotFound);
         }
-        await prisma.$transaction(async (tx) => {
-          const collection = await tx.blueprint_collection.findMany({
-            where: {
-              blueprint_id: blueprint.id,
-            },
-          });
-          collection.forEach((val) => {
-            // 通知更新
-            notifyCollectionUpdate(val.collection_id);
-          });
-          // 删除蓝图相关资源
-          await deleteBlueprint(tx, blueprint);
-        });
-        return success();
       }
+      const data = (await request.json()) as {
+        title: string;
+        description: string;
+        blueprint: string;
+        pic_list?: string[];
+        original?: boolean;
+        tags?: Array<{ item_id: number }>;
+        products?: Product[];
+        collections?: string[];
+      };
+      // 校验蓝图集
+      if (data.collections) {
+        const collections = await prisma.collection.findMany({
+          where: {
+            user_id: user.id,
+            id: {
+              in: data.collections,
+            },
+          },
+        });
+        if (collections.length != data.collections.length) {
+          return errBadRequest(request, ErrBuleprint.CollectionInvalid);
+        }
+      }
+      const resp = await parseBlueprint(data.blueprint);
+      if (resp.status != 200) {
+        return errBadRequest(request, ErrBuleprint.BlueprintInvalid);
+      }
+      const respData = (await resp.json()) as ParseBlueprintResponse;
+      if (data.title.length > 40 || data.title.length < 1) {
+        return errBadRequest(request, ErrBuleprint.TitleInvalid);
+      }
+      if (data.description.length > 1024 * 1024 * 100) {
+        return errBadRequest(request, ErrBuleprint.DescriptionInvalid);
+      }
+      if (data.pic_list && data.pic_list.length > 10) {
+        return errBadRequest(request, ErrBuleprint.PicListInvalid);
+      }
+      let icons: Icons | null;
+      if (respData.data.blueprint.Layout) {
+        icons = {
+          Layout: respData.data.blueprint.Layout,
+          Icon0: iconMap.get(respData.data.blueprint.Icon0),
+          Icon1: iconMap.get(respData.data.blueprint.Icon1),
+          Icon2: iconMap.get(respData.data.blueprint.Icon2),
+          Icon3: iconMap.get(respData.data.blueprint.Icon3),
+          Icon4: iconMap.get(respData.data.blueprint.Icon4),
+          Icon5: iconMap.get(respData.data.blueprint.Icon5),
+        };
+        if (
+          !icons.Icon0 &&
+          !icons.Icon1 &&
+          !icons.Icon2 &&
+          !icons.Icon3 &&
+          !icons.Icon4 &&
+          !icons.Icon5
+        ) {
+          icons = null;
+        }
+      }
+      return prisma
+        .$transaction(
+          async (tx) => {
+            const tags: Array<number> = [];
+            data.tags &&
+              data.tags.forEach((val) => {
+                tags.push(val.item_id);
+              });
+            let blueprint: blueprint;
+            if (!oldBlueprint) {
+              blueprint = await tx.blueprint.create({
+                data: {
+                  title: data.title,
+                  description: data.description,
+                  blueprint: data.blueprint,
+                  tags_id: tags,
+                  pic_list: data.pic_list || [],
+                  original: data.original ? 1 : 2,
+                  user_id: user.id,
+                  game_version: respData.data.blueprint.GameVersion,
+                  buildings: JSON.stringify(
+                    normalizeBuildings(respData.data.buildings)
+                  ),
+                  icons: icons ? JSON.stringify(icons) : null,
+                },
+              });
+            } else {
+              // 清理老数据
+              await tx.blueprint_collection.deleteMany({
+                where: {
+                  collection: {
+                    user_id: user.id,
+                  },
+                  blueprint_id: oldBlueprint.id,
+                },
+              });
+              await tx.blueprint_product.deleteMany({
+                where: {
+                  blueprint_id: oldBlueprint.id,
+                },
+              });
+              blueprint = await tx.blueprint.update({
+                where: {
+                  id: oldBlueprint.id,
+                },
+                data: {
+                  title: data.title,
+                  description: data.description,
+                  blueprint: data.blueprint,
+                  tags_id: tags,
+                  pic_list: data.pic_list,
+                  original: data.original ? 1 : 2,
+                  user_id: user.id,
+                  game_version: respData.data.blueprint.GameVersion,
+                  buildings: JSON.stringify(
+                    normalizeBuildings(respData.data.buildings)
+                  ),
+                  updatetime: new Date(),
+                  icons: icons ? JSON.stringify(icons) : null,
+                },
+              });
+            }
+            if (data.products) {
+              await Promise.all(
+                data.products.map((val) => {
+                  return tx.blueprint_product
+                    .create({
+                      data: {
+                        blueprint_id: blueprint.id,
+                        item_id: val.item_id,
+                        count: val.count,
+                      },
+                    })
+                    .then((p) => p.id);
+                })
+              );
+            }
+            // 关联蓝图集
+            data.collections &&
+              data.collections.length &&
+              (await tx.blueprint_collection.createMany({
+                data: data.collections.map((val) => {
+                  // 通知更新
+                  notifyCollectionUpdate(val, blueprint.id);
+                  return {
+                    blueprint_id: blueprint.id,
+                    collection_id: val,
+                  };
+                }),
+              }));
+
+            return blueprint;
+          },
+          { timeout: 60 * 1000 }
+        )
+        .then((resp) => {
+          return { id: resp.id };
+        });
     }
     return errBadRequest(request, -1);
   } catch (e) {
@@ -370,7 +316,7 @@ export default function CreateBlueprint() {
     blueprint?: BlueprintItem;
   }>();
   const fetcher = useFetcher<CodeError>({ key: "create" });
-  const parse = useRequest<ParseBlueprint>("create.blueprint.$(id)");
+  const parse = useRequest<ParseBlueprint>("/web-api/blueprint");
   const [formRef] = Form.useForm();
   const { t } = useTranslation();
   const [buildings, setBuildings] = useState<Building[]>(
@@ -387,7 +333,7 @@ export default function CreateBlueprint() {
     activationConstraint: { distance: 10 },
   });
   const uLocale = "/" + useLocale();
-  const request = useRequest("create.blueprint.$(id)");
+  const request = useRequest("/web-api/blueprint/:id");
 
   useEffect(() => {
     if (fetcher.state == "idle" && fetcher.data) {

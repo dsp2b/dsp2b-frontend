@@ -35,7 +35,7 @@ const BuildingReplace: React.FC<{
   const [recipeVisible, setRecipeVisible] = useState<boolean>(false);
   const request = useRequest<{
     blueprint: string;
-  }>("blueprint.$id");
+  }>("/web-api/blueprint/:id");
   useEffect(() => {
     if (localStorage["replace_building"]) {
       setBuilding(JSON.parse(localStorage["replace_building"]));

@@ -394,10 +394,10 @@ const BlueprintList: React.FC<{
                           className="cursor-pointer"
                           onClick={async () => {
                             message.info(t("loading..."));
-                            const resp = await request("$lng.blueprint.$id", {
+                            const resp = await request("/web-api/blueprint/:id", {
+                              method: "GET",
                               search: "action=copy",
                               params: {
-                                lng: locale,
                                 id: item.id,
                               },
                             });

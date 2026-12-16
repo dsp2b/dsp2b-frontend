@@ -4,15 +4,18 @@ import { Outlet, isRouteErrorResponse, useRouteError } from "react-router";
 import { Typography } from 'antd';
 import { getLocale } from '~/utils/i18n';
 
-export function CatchBoundary() {
-  let error = useRouteError();
-  let data = 'Unknown Error';
+export function ErrorBoundary() {
+  const error = useRouteError();
+  let data = "Unknown Error";
   if (isRouteErrorResponse(error)) {
-    data = error.data;
+    data =
+      typeof error.data === "string"
+        ? error.data
+        : error.data?.msg || error.statusText || "Unknown Error";
   } else if (error instanceof Error) {
     data = error.message;
   }
-  return <Typography.Title>{data}</Typography.Title>;
+  return <Typography.Title level={3}>{data}</Typography.Title>;
 }
 
 export const loader: LoaderFunction = async ({ params, request }) => {

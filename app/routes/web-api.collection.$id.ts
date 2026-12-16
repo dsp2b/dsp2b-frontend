@@ -1,0 +1,93 @@
+import type { ActionFunctionArgs } from "react-router";
+import { ErrCollection, ErrUser } from "~/code/user";
+import prisma from "~/db.server";
+import { authenticator } from "~/services/auth.server";
+import { deleteBlueprint } from "~/services/blueprint.server";
+import { collectionLike } from "~/services/collection.server";
+import { checkSameOrigin } from "~/utils/csrf.server";
+import { errBadRequest, errNotFound } from "~/utils/errcode";
+import { success } from "~/utils/httputils";
+import { jsonData } from "~/utils/utils.server";
+
+export async function action({ request, params }: ActionFunctionArgs) {
+  const csrfError = checkSameOrigin(request);
+  if (csrfError) {
+    return csrfError;
+  }
+  const id = params["id"];
+  if (!id) {
+    return errNotFound(request, ErrCollection.NotFound);
+  }
+  const user = await authenticator.isAuthenticated(request);
+
+  if (request.method === "DELETE") {
+    if (!user) {
+      return errBadRequest(request, ErrUser.UserNotLogin);
+    }
+    const oldCollection = await prisma.collection.findUnique({
+      where: { id },
+    });
+    if (!oldCollection || user.id != oldCollection.user_id) {
+      return errNotFound(request, ErrCollection.NotFound);
+    }
+    const url = new URL(request.url);
+    await prisma.$transaction(
+      async (tx) => {
+        if (url.searchParams.get("delete_blueprint") == "true") {
+          const list = await tx.blueprint_collection.findMany({
+            where: {
+              collection_id: id,
+              blueprint: {
+                user_id: user.id,
+              },
+            },
+            include: {
+              blueprint: true,
+            },
+          });
+          await Promise.all(
+            list.map((val) => deleteBlueprint(tx, val.blueprint).then(() => true))
+          );
+        }
+        await tx.blueprint_collection.deleteMany({
+          where: { collection_id: id },
+        });
+        await tx.collection_like.deleteMany({
+          where: { collection_id: id },
+        });
+        await tx.collection.updateMany({
+          where: { parent_id: id },
+          data: { parent_id: null },
+        });
+        await tx.collection.delete({
+          where: { id },
+        });
+      },
+      {
+        timeout: 10000,
+        maxWait: 10000,
+      }
+    );
+    return success();
+  }
+
+  if (request.method === "POST") {
+    const data = await jsonData<{ action: string; like: boolean }>(request);
+    const collection = await prisma.collection.findUnique({
+      where: { id },
+    });
+    if (!collection) {
+      return errNotFound(request, ErrCollection.NotFound);
+    }
+    const self = user && user.id == collection.user_id;
+    if (!self && collection.public !== 1) {
+      return errBadRequest(request, ErrCollection.NotFound);
+    }
+    switch (data.action) {
+      case "like":
+        return collectionLike(request, collection, data.like);
+    }
+  }
+
+  return errBadRequest(request, -1);
+}

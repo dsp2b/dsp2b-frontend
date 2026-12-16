@@ -16,6 +16,7 @@ const PORT = Number.parseInt(process.env.PORT || "3000", 10);
 const HOST = process.env.HOST;
 
 const app = express();
+app.set("trust proxy", 1);
 app.disable("x-powered-by");
 app.use(compression());
 

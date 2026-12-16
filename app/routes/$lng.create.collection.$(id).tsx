@@ -31,7 +31,6 @@ import {
 import { getLocale, useLocale } from "~/utils/i18n";
 import { useRequest } from "~/utils/api";
 import i18next from "~/i18next.server";
-import { deleteBlueprint } from "~/services/blueprint.server";
 import { ExclamationCircleFilled } from "@ant-design/icons";
 
 import { collectionTree } from "~/services/collection.server";
@@ -56,60 +55,6 @@ export const action: ActionFunction = async ({ request, params }) => {
     });
     if (!oldCollection || user.id != oldCollection.user_id) {
       return errNotFound(request, ErrCollection.NotFound);
-    }
-    if (request.method === "DELETE") {
-      const url = new URL(request.url);
-      await prisma.$transaction(
-        async (tx) => {
-          if (url.searchParams.get("delete_blueprint") == "true") {
-            // 查出自己的相关蓝图集
-            const list = await tx.blueprint_collection.findMany({
-              where: {
-                collection_id: id,
-                blueprint: {
-                  user_id: user.id,
-                },
-              },
-              include: {
-                blueprint: true,
-              },
-            });
-            await Promise.all(
-              list.map((val) =>
-                deleteBlueprint(tx, val.blueprint).then((resp) => true)
-              )
-            );
-          }
-          await tx.blueprint_collection.deleteMany({
-            where: {
-              collection_id: id,
-            },
-          });
-          await tx.collection_like.deleteMany({
-            where: {
-              collection_id: id,
-            },
-          });
-          await tx.collection.updateMany({
-            where: {
-              parent_id: id,
-            },
-            data: {
-              parent_id: null,
-            },
-          });
-          await tx.collection.delete({
-            where: {
-              id: id,
-            },
-          });
-        },
-        {
-          timeout: 10000,
-          maxWait: 10000,
-        }
-      );
-      return success();
     }
   }
   const [result, err] = await LimitSvc.limit(
@@ -251,7 +196,7 @@ export default function CreateCollection() {
   const [form] = Form.useForm();
   const [publicCollection, setPublicCollection] = useState<1 | 2>(1);
   const uLocale = "/" + useLocale();
-  const request = useRequest("create.collection.$(id)");
+  const request = useRequest("/web-api/collection/:id");
   const [deleteRelatedBlueprint, setDeleteRelatedBlueprint] = useState(false);
   const [showConfirmDelete, setShowConfirmDelete] = useState(false);
 

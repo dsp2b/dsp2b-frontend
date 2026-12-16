@@ -1,7 +1,6 @@
 import { message } from "antd";
 import { useState } from "react";
 import { APIDataResponse } from "~/services/api";
-import { getLocaleByURL } from "./i18n";
 
 export type RequestOptions = {
   params?: { [key: string]: string };
@@ -11,28 +10,20 @@ export type RequestOptions = {
   search?: string;
 };
 
-export function routeToUrl(route: string, options: RequestOptions) {
-  const s = route.split("?");
-  route = s[0];
-  let url = "/" + route.replaceAll("_", "");
-  url = url.replaceAll(".", "/");
+export function buildApiUrl(path: string, options: RequestOptions = {}) {
+  let url = path.startsWith("/") ? path : "/" + path;
   if (options.params) {
     Object.keys(options.params).forEach((key) => {
-      if (options.params![key]) {
-        url = url.replace("$" + key, options.params![key]);
-        url = url.replace("$(" + key + ")", options.params![key]);
-      } else {
-        url = url.replace("/$(" + key + ")", "");
+      const value = options.params![key];
+      if (value !== undefined) {
+        url = url.replace(":" + key, encodeURIComponent(value));
       }
     });
   }
-  return (
-    url +
-    "?_data=routes/" +
-    route +
-    (s.length > 1 ? "&" + s[1] : "") +
-    (options.search ? "&" + options.search : "")
-  );
+  if (options.search) {
+    url += (url.includes("?") ? "&" : "?") + options.search;
+  }
+  return url;
 }
 
 export class ResponsePromise<T = any> {
@@ -50,19 +41,27 @@ export class ResponsePromise<T = any> {
   }
 
   private _then(value: Response) {
-    this.thenCallback && this.thenCallback(value);
+    if (this.thenCallback) {
+      this.thenCallback(value);
+      return;
+    }
     if (value.status == 200) {
       value.json().then((data: APIDataResponse<T>) => {
         this.successCallback && this.successCallback(data.data);
       });
     } else if (value.status < 500) {
-      value.json().then((data: APIDataResponse<T>) => {
-        if (this.errorCallback) {
-          this.errorCallback(data.code, data.msg);
-        } else {
-          message.error(data.msg);
-        }
-      });
+      value
+        .json()
+        .then((data: APIDataResponse<T>) => {
+          if (this.errorCallback) {
+            this.errorCallback(data.code, data.msg);
+          } else {
+            message.error(data.msg);
+          }
+        })
+        .catch(() => {
+          message.error("Request failed");
+        });
     } else {
       message.error("Server error");
     }
@@ -84,58 +83,40 @@ export class ResponsePromise<T = any> {
   }
 }
 
-export function request(route: string, options: RequestOptions) {
-  const url = routeToUrl(route, options);
+export function request(path: string, options: RequestOptions = {}) {
+  const url = buildApiUrl(path, options);
+  const headers = new Headers(options.headers);
   const opts: RequestInit = {
     method: options.method,
-    body: options.body,
-    headers: options.headers || {},
+    headers,
   };
-  if (typeof options.body === "object") {
-    // @ts-ignore
-    opts.headers["Content-Type"] = "application/json";
-    opts.body = JSON.stringify(opts.body);
+  if (options.body !== undefined) {
+    if (
+      typeof options.body === "object" &&
+      !(options.body instanceof FormData)
+    ) {
+      headers.set("Content-Type", "application/json");
+      opts.body = JSON.stringify(options.body);
+    } else {
+      opts.body = options.body;
+    }
   }
   return fetch(url, opts);
 }
 
-export function get(route: string) {
-  return request(route, { method: "GET" });
-}
-
-export function postForm(route: string, form: FormData) {
-  return request(route, {
-    method: "POST",
-    body: form,
-    headers: {
-      "Content-Type": "multipart/form-data",
-    },
-  });
-}
-
-export function post(route: string, data: any) {
-  return request(route, {
-    method: "POST",
-    body: JSON.stringify(data),
-    headers: {
-      "Content-Type": "application/json",
-    },
-  });
-}
-
-export function useRequest<T>(route: string) {
+export function useRequest<T>(path: string) {
   const [loading, setLoading] = useState(false);
   const [data, setData] = useState<T | null>(null);
   return {
-    submit: (options: RequestOptions) => {
+    submit: (options: RequestOptions = {}) => {
       setLoading(true);
-      options.method = options.method ?? "POST";
-      options.params = options.params || {};
-      options.params.lng = getLocaleByURL(location.href);
+      const nextOptions: RequestOptions = {
+        ...options,
+        method: options.method ?? "POST",
+      };
       return new ResponsePromise<T>(
-        request("$lng." + route, options).then((resp) => {
+        request(path, nextOptions).finally(() => {
           setLoading(false);
-          return resp;
         })
       );
     },

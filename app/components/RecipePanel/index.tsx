@@ -72,7 +72,7 @@ export default function RecipePanel({
   visible: boolean;
   defaultPanel?: "thing" | "building";
 }) {
-  const request = useRequest<GetRecipePanel>("create.blueprint.$(id)");
+  const request = useRequest<GetRecipePanel>("/web-api/blueprint");
   const [firstVisible, setFirstVisible] = useState(false);
   const [showThingPanel, setShowThingPanel] = useState(
     defaultPanel != "building"
@@ -87,11 +87,8 @@ export default function RecipePanel({
     if (firstVisible && !request.data && !request.loading) {
       request
         .submit({
-          params: {
-            id: "",
-          },
           search: "action=recipe_panel",
-          method: "POST",
+          method: "GET",
         })
         .success((data) => {
           request.setData(data);

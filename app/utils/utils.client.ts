@@ -4,8 +4,7 @@ export type UploadResponse = {
   key: string;
 };
 
-// Remix resource route 的 action 需要带 _data 参数才会返回 JSON
-const UPLOAD_URL = "/upload?_data=routes/upload";
+const UPLOAD_URL = "/upload";
 
 /**
  * 上传图片到服务端（本地文件存储）
