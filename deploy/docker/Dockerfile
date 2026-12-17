@@ -14,4 +14,4 @@ WORKDIR /www
 
 COPY . .
 
-CMD [ "pnpm", "start" ]
+CMD [ "node", "./server.mjs" ]

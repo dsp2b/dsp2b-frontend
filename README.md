@@ -11,6 +11,8 @@ cp .env.example .env
 pnpm run dev
 # build
 pnpm run build
+# 本地跑生产服务（容器里 schema 由 deploy/helm 的 initContainer 推，本地手动跑一次即可）
+pnpm run migrate && pnpm start
 ```
 
 ## 帮助我们翻译

@@ -5,10 +5,10 @@
   "type": "module",
   "packageManager": "pnpm@12.23.0",
   "scripts": {
-    "build": "pnpm run prebuild && react-router build",
+    "build": "pnpm run prebuild && pnpm run generate && react-router build",
     "dev": "pnpm run predev && react-router dev",
     "lint": "oxlint",
-    "start": "pnpm run migrate && pnpm run generate && node ./server.mjs",
+    "start": "node ./server.mjs",
     "typecheck": "react-router typegen && tsc",
     "test": "node --test app/utils/*.test.ts",
     "migrate": "prisma db push",

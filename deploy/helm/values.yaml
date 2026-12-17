@@ -23,6 +23,18 @@ envFrom:
   - configMapRef:
       name: dsp2b-frontend-config
 
+# 启动前把 Prisma schema 推到 MongoDB（initContainer，失败则不启动应用）
+# 原先是写在 package.json 的 start 脚本里，每次重启都要跑一遍
+migrate:
+  enabled: true
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 1000m
+      memory: 1024Mi
+
 imagePullSecrets: []
 nameOverride: ''
 fullnameOverride: ''

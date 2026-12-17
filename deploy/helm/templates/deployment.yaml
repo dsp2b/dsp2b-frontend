@@ -27,14 +27,34 @@ spec:
       serviceAccountName: {{ include "scriptcat-list-frontend.serviceAccountName" . }}
       securityContext:
         {{- toYaml .Values.podSecurityContext | nindent 8 }}
-      volumes:
-      - name: npm-logs
-        hostPath:
-          path: /root/.npm
       {{- if .Values.persistence.enabled }}
+      volumes:
       - name: oss-data
         persistentVolumeClaim:
           claimName: {{ .Values.persistence.existingClaim }}
+      {{- end }}
+      {{- if .Values.migrate.enabled }}
+      initContainers:
+        # Prisma schema 推送到 MongoDB（原先在运行时 start 脚本里做，每次启动都要跑）
+        - name: prisma-db-push
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command:
+            - ./node_modules/.bin/prisma
+          args:
+            - db
+            - push
+            - --skip-generate
+          resources:
+            {{- toYaml .Values.migrate.resources | nindent 12 }}
+          {{- with .Values.env }}
+          env:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with .Values.envFrom }}
+          envFrom:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
       {{- end }}
       containers:
         - name: {{ .Chart.Name }}
@@ -46,10 +66,8 @@ spec:
             - name: http
               containerPort: 3000
               protocol: TCP
-          volumeMounts:
-          - mountPath: /root/.npm
-            name: npm-logs
           {{- if .Values.persistence.enabled }}
+          volumeMounts:
           - mountPath: {{ .Values.persistence.mountPath }}
             name: oss-data
           {{- end }}
