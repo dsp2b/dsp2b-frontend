@@ -66,19 +66,17 @@ const MainLayout: React.FC<{
     if (user.styleMode == "auto") {
       const media = window.matchMedia("(prefers-color-scheme: dark)");
       const isMatch = (match: boolean) => {
-        if (match) {
-          onChange({
-            darkMode: "dark",
-            styleMode: "auto",
-            locale: locale,
-          });
-        } else {
-          onChange({
-            darkMode: "light",
-            styleMode: "auto",
-            locale: locale,
-          });
+        // SSR 已经按色彩偏好 hint 渲染成同样的颜色时不再 onChange，
+        // 避免多一次无意义的 setUserContext / cookie 写入。
+        const darkMode = match ? "dark" : "light";
+        if (darkMode === user.darkMode) {
+          return;
         }
+        onChange({
+          darkMode: darkMode,
+          styleMode: "auto",
+          locale: locale,
+        });
       };
       const callback = (e: { matches: boolean }) => {
         isMatch(e.matches);

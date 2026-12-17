@@ -13,10 +13,9 @@ import {
   Tag,
   Typography,
   message,
-  theme,
 } from "antd";
 import RecipePanel from "../RecipePanel";
-import { useState } from "react";
+import { useContext, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { blueprint, user } from "@prisma/client";
 import { Link, useLocation, useNavigate } from "react-router";
@@ -28,6 +27,8 @@ import { useLocale } from "~/utils/i18n";
 import copy from "copy-to-clipboard";
 import { icons } from "antd/es/image/PreviewGroup";
 import { buildEditorUrl } from "~/utils/editor";
+import { listTheme } from "~/utils/antd-theme";
+import { UserContext } from "~/context-manager";
 
 export type tag = {
   item_id: number;
@@ -68,6 +69,8 @@ const BlueprintList: React.FC<{
   const [expand, setExpand] = useState(false);
   const location = useLocation();
   const uLocale = "/" + locale;
+  const { darkMode } = useContext(UserContext);
+  const listConfig = listTheme(darkMode == "dark");
 
   return (
     <div className="flex flex-col gap-3 flex-auto">
@@ -246,11 +249,7 @@ const BlueprintList: React.FC<{
       </Card>
       <Card>
         <ConfigProvider
-          theme={{
-            token: {
-              screenXXL: 1700,
-            },
-          }}
+          theme={listConfig}
         >
           <List
             className="blueprint-list"

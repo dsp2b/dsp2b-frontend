@@ -24,7 +24,8 @@ import { UserContext } from "./context-manager";
 import { useEffect, useState } from "react";
 import { parseCookie } from "./utils/cookie";
 import { authenticator } from "./services/auth.server";
-import { Alert, Button, ConfigProvider, message, theme } from "antd";
+import { Alert, Button, ConfigProvider, message } from "antd";
+import { appTheme } from "./utils/antd-theme";
 import NavigationProcess from "./components/NavigationProcess/NavigationProcess";
 import prisma from "./db.server";
 import { UserAuth } from "./services/user.server.ts";
@@ -37,7 +38,6 @@ import copy from "copy-to-clipboard";
 
 export const links: LinksFunction = () => [
   { rel: "stylesheet", href: appCss },
-  { rel: "stylesheet", href: "/styles/antd.min.css" },
 ];
 
 export const loader = async ({ request }: { request: Request }) => {
@@ -47,12 +47,17 @@ export const loader = async ({ request }: { request: Request }) => {
     locale = await i18next.getLocale(request);
   }
   const cookieHeader = request.headers.get("Cookie");
-  let darkMode = "";
+  // 首次访问没有 darkMode cookie 时，用客户端色彩偏好 hint 决定深色，
+  // 否则 SSR 先渲染浅色、客户端 useEffect 再切成深色，会白闪一下。
+  // 需要 server.mjs 回 Accept-CH: Sec-CH-Prefers-Color-Scheme 才会带上。
+  const prefersDark =
+    request.headers.get("Sec-CH-Prefers-Color-Scheme") === "dark";
+  let darkMode = prefersDark ? "dark" : "";
   let styleMode = "";
   let closeNotice = false;
   if (cookieHeader) {
     const cookie = parseCookie(cookieHeader);
-    darkMode = cookie.darkMode ? cookie.darkMode : "";
+    darkMode = cookie.darkMode ? cookie.darkMode : darkMode;
     styleMode = cookie.styleMode ? cookie.styleMode : "";
     closeNotice = cookie.closeNotice ? true : false;
   }
@@ -161,18 +166,15 @@ export default function App() {
         />
       </head>
       <body className={userContext.darkMode == "dark" ? "dark" : ""}>
-        <ConfigProvider
-          locale={userContext.locale == "zh-CN" ? zhCN : enUS}
-          theme={{
-            algorithm:
-              userContext.darkMode == "dark"
-                ? theme.darkAlgorithm
-                : theme.defaultAlgorithm,
-          }}
-        >
-          <StyleProvider
-            layer
-            container={typeof document !== "undefined" ? document.body : undefined}
+        {/* StyleProvider 要在 ConfigProvider 外层：
+            - ConfigProvider 从 cssinjs context 读 layer，这样图标（@ant-design/icons）
+              的 zeroRuntime 才生效，不会再自己插一份 `.anticon` 样式；
+            - 不指定 container，客户端 cssinjs 默认写进 <head>，能按 data-css-hash
+              复用 SSR 内联进来的 <style> 标签。 */}
+        <StyleProvider layer>
+          <ConfigProvider
+            locale={userContext.locale == "zh-CN" ? zhCN : enUS}
+            theme={appTheme(userContext.darkMode == "dark")}
           >
             <UserContext.Provider
               value={{
@@ -260,8 +262,8 @@ export default function App() {
                 <Outlet />
               </MainLayout>
             </UserContext.Provider>
-          </StyleProvider>
-        </ConfigProvider>
+          </ConfigProvider>
+        </StyleProvider>
         <ScrollRestoration />
         <Scripts />
       </body>

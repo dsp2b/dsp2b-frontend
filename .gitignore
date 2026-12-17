@@ -4,7 +4,6 @@ node_modules
 /.react-router
 /build
 /public/build
-/public/styles/*
 /public/assets/monaco-editor/*
 .env
 
