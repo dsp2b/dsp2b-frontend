@@ -15,6 +15,7 @@ import { APIDataResponse } from "~/services/api";
 import { ErrCollection, ErrUser } from "~/code/user";
 import { authenticator } from "~/services/auth.server";
 import prisma from "~/db.server";
+import { checkSameOrigin } from "~/utils/csrf.server";
 import { errBadRequest, errNotFound } from "~/utils/errcode";
 import { success, json } from "~/utils/httputils";
 import { jsonData, notifyCollectionUpdate } from "~/utils/utils.server";
@@ -81,6 +82,13 @@ function mapCollectionInputError(error: CollectionInputError): number {
 }
 
 export const action: ActionFunction = async ({ request, params }) => {
+  const csrfError = checkSameOrigin(request);
+  if (csrfError) {
+    return csrfError;
+  }
+  if (request.method.toUpperCase() !== "POST") {
+    return errBadRequest(request, -1);
+  }
   const user = await authenticator.isAuthenticated(request);
   if (!user) {
     return errBadRequest(request, ErrUser.UserNotLogin);
@@ -100,6 +108,16 @@ export const action: ActionFunction = async ({ request, params }) => {
       return errNotFound(request, ErrCollection.NotFound);
     }
   }
+  let body: Record<string, unknown>;
+  try {
+    const raw = await jsonData<unknown>(request);
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+      return errBadRequest(request, -1);
+    }
+    body = raw as Record<string, unknown>;
+  } catch {
+    return errBadRequest(request, -1);
+  }
   const [result, err] = await LimitSvc.limit(
     request,
     user.id,
@@ -108,7 +126,6 @@ export const action: ActionFunction = async ({ request, params }) => {
     LimitSvc.second(60),
     5,
     async () => {
-      const body = await jsonData<Record<string, unknown>>(request);
       const userCollections = await prisma.collection.findMany({
         where: {
           user_id: user.id,
@@ -147,38 +164,45 @@ export const action: ActionFunction = async ({ request, params }) => {
         return errBadRequest(request, ErrCollection.TitleDuplicate);
       }
       let saved: collection;
-      if (oldCollection) {
-        saved = await prisma.collection.update({
-          data: {
-            title,
-            description,
-            parent_id: parentId,
-            user: {
-              connect: {
-                id: user.id,
+      try {
+        if (oldCollection) {
+          saved = await prisma.collection.update({
+            data: {
+              title,
+              description,
+              parent_id: parentId,
+              user: {
+                connect: {
+                  id: user.id,
+                },
               },
+              public: visibility,
+              updatetime: new Date(),
             },
-            public: visibility,
-            updatetime: new Date(),
-          },
-          where: {
-            id: oldCollection.id,
-          },
-        });
-      } else {
-        saved = await prisma.collection.create({
-          data: {
-            title,
-            description,
-            parent_id: parentId ?? undefined,
-            user: {
-              connect: {
-                id: user.id,
+            where: {
+              id: oldCollection.id,
+            },
+          });
+        } else {
+          saved = await prisma.collection.create({
+            data: {
+              title,
+              description,
+              parent_id: parentId ?? undefined,
+              user: {
+                connect: {
+                  id: user.id,
+                },
               },
+              public: visibility,
             },
-            public: visibility,
-          },
-        });
+          });
+        }
+      } catch (e: unknown) {
+        if ((e as { code?: unknown } | null)?.code === "P2002") {
+          return errBadRequest(request, ErrCollection.TitleDuplicate);
+        }
+        throw e;
       }
       notifyCollectionUpdate(saved.id);
       // 移动上级或变更可见性时，通知旧上级与新上级重建下载包
@@ -271,11 +295,28 @@ function mapSaveError(code?: number, msg?: string): FormErrors {
 }
 
 export default function CreateCollection() {
-  const { t } = useTranslation("collection_edit");
   const { tree, collection } = useLoaderData<{
     tree: CollectionTree[];
     collection?: collection;
   }>();
+  // 在新建与不同蓝图集编辑之间跳转时重建表单，避免残留上一个蓝图集的输入
+  return (
+    <CreateCollectionForm
+      key={collection?.id ?? "new"}
+      tree={tree}
+      collection={collection}
+    />
+  );
+}
+
+function CreateCollectionForm({
+  tree,
+  collection,
+}: {
+  tree: CollectionTree[];
+  collection?: collection;
+}) {
+  const { t } = useTranslation("collection_edit");
   const uLocale = "/" + useLocale();
   const navigate = useNavigate();
   const fetcher = useFetcher<APIDataResponse<string>>({ key: "create" });

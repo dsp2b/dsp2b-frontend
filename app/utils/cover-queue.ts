@@ -11,12 +11,12 @@ export const MAX_COVER_ATTEMPTS = 3;
 // 重试间隔递增：第 1 次失败后等 10s，第 2 次失败后等 30s，第 3 次失败写入失败记录
 export const DEFAULT_RETRY_DELAYS_MS: readonly number[] = [10_000, 30_000];
 
-export function defaultCoverQueueRoot(): string {
-  return process.env.COVER_JOBS_DIR || "/data/cover-jobs";
-}
-
 export function defaultStorageRoot(): string {
   return process.env.STORAGE_ROOT || "/data";
+}
+
+export function defaultCoverQueueRoot(): string {
+  return process.env.COVER_JOBS_DIR || path.join(defaultStorageRoot(), "cover-jobs");
 }
 
 export type CoverJob = {

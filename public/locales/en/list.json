@@ -60,7 +60,6 @@
   "empty_page_desc": "There are {{totalPages}} pages in total. Go back to the last page.",
   "back_to_last_page": "Go to page {{page}}",
   "clear_filters": "Clear filters",
-  "publish_blueprint": "Publish",
   "error_title": "The list did not load",
   "error_desc": "The server did not respond. Your filters are kept if you try again.",
   "reload": "Try again"

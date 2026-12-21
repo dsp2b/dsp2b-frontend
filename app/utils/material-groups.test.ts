@@ -130,10 +130,14 @@ test("sprayNote 按是否含喷涂机 2313 判定增产口径", () => {
   assert.equal(sprayNote(null), "no_proliferator");
 });
 
-test("stripMarkdown 去除 Markdown 语法并截断为纯文本", () => {
+test("stripMarkdown 去除 Markdown 语法、脚本标签并截断为纯文本", () => {
   assert.equal(
     stripMarkdown("# 标题\n\n这是 **粗体** 和 [链接](https://example.com) ![图](a.png)\n- 列表"),
     "标题 这是 粗体 和 链接 列表"
+  );
+  assert.equal(
+    stripMarkdown("说明 <script>alert(1)</script> &amp; <b>正文</b>"),
+    "说明 & 正文"
   );
   assert.equal(stripMarkdown(""), "");
   assert.equal(stripMarkdown("a".repeat(200), 50).length, 50);

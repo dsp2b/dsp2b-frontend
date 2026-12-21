@@ -54,8 +54,10 @@ test("用户已删除：会话无效", () => {
   assert.equal(isSessionValid(Date.now(), null), false);
 });
 
-test("只有已验证的第三方邮箱才会写进账号", () => {
+test("只有已验证的第三方邮箱才会写进账号，并统一去空格转小写", () => {
   assert.equal(oauthEmailToStore("a@b.com", true), "a@b.com");
+  assert.equal(oauthEmailToStore("  Alice@Gmail.COM ", true), "alice@gmail.com");
+  assert.equal(oauthEmailToStore("   ", true), undefined);
   assert.equal(oauthEmailToStore("a@b.com", false), undefined);
   assert.equal(oauthEmailToStore("a@b.com", undefined), undefined);
   assert.equal(oauthEmailToStore(undefined, true), undefined);

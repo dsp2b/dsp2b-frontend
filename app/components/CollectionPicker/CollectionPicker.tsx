@@ -5,12 +5,13 @@ import {
   useMemo,
   useRef,
   useState,
-  useSyncExternalStore,
 } from "react";
 import { useTranslation } from "react-i18next";
 import { useFetcher } from "react-router";
 import { Combobox as ComboboxPrimitive } from "@base-ui/react/combobox";
 import { ChevronDownIcon, PlusIcon, SearchIcon } from "lucide-react";
+
+import { useIsDesktop } from "~/lib/use-is-desktop";
 
 import { Button } from "~/components/ui/button";
 import { ComboboxItem } from "~/components/ui/combobox";
@@ -92,24 +93,10 @@ export type CollectionPickerProps = SingleProps | MultipleProps;
 
 type CreateResponse = { code?: number; msg?: string; data?: unknown };
 
-// 与样式里的 md 断点一致：821px 起用气泡，以下用底部面板。服务端不知道宽度，先按桌面渲染
-const DESKTOP_QUERY = "(min-width: 821px)";
-function subscribeDesktop(callback: () => void) {
-  const media = window.matchMedia(DESKTOP_QUERY);
-  media.addEventListener("change", callback);
-  return () => media.removeEventListener("change", callback);
-}
-const getDesktop = () => window.matchMedia(DESKTOP_QUERY).matches;
-const getServerDesktop = () => true;
-
 export function CollectionPicker(props: CollectionPickerProps) {
   const { t, i18n } = useTranslation("collection_edit");
   const lng = useLocale();
-  const isDesktop = useSyncExternalStore(
-    subscribeDesktop,
-    getDesktop,
-    getServerDesktop
-  );
+  const isDesktop = useIsDesktop();
   const {
     collections,
     excludeIds,

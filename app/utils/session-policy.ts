@@ -26,10 +26,14 @@ export function isSessionValid(
 }
 
 // 第三方登录带回的邮箱：只有已验证（Discord 的 verified）才写进账号，用来关联已有账号或供找回密码。
-// 未验证的邮箱既不关联也不保存
+// 统一去空格转小写，与站内注册/找回密码保持一致；未验证或空白的邮箱既不关联也不保存
 export function oauthEmailToStore(
   email: string | undefined,
   verified: boolean | undefined
 ): string | undefined {
-  return email && verified ? email : undefined;
+  if (!email || !verified) {
+    return undefined;
+  }
+  const normalized = email.trim().toLowerCase();
+  return normalized || undefined;
 }

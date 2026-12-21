@@ -10,7 +10,9 @@ import {
   checkFile,
   refusalFor,
   pictureUrl,
+  settleUploadQueue,
   sniffImage,
+  type UploadQueueEntry,
 } from "./upload-rules.ts";
 
 const MB = 1024 * 1024;
@@ -154,4 +156,24 @@ test("pictureUrl is /dsp2b/<key> and empty for nothing", () => {
   assert.equal(pictureUrl(""), "");
   assert.equal(pictureUrl(null), "");
   assert.equal(pictureUrl(undefined), "");
+});
+
+test("settleUploadQueue 乱序完成时仍按放入顺序排列，全部落位后清空队列", () => {
+  const queue: UploadQueueEntry[] = [{ id: "a" }, { id: "b" }, { id: "c" }];
+  let keys: string[] = ["existing"];
+
+  // B 先完成，暂放末尾，队列保留 B 占位
+  keys = settleUploadQueue(queue, keys, "b", "key-b");
+  assert.deepEqual(keys, ["existing", "key-b"]);
+  assert.equal(queue.length, 3);
+
+  // C 再完成，排在 B 之后
+  keys = settleUploadQueue(queue, keys, "c", "key-c");
+  assert.deepEqual(keys, ["existing", "key-b", "key-c"]);
+  assert.equal(queue.length, 3);
+
+  // A 最后完成，最终顺序回到 [existing, key-a, key-b, key-c]，队列清空
+  keys = settleUploadQueue(queue, keys, "a", "key-a");
+  assert.deepEqual(keys, ["existing", "key-a", "key-b", "key-c"]);
+  assert.deepEqual(queue, []);
 });

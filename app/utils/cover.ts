@@ -38,7 +38,7 @@ export type CoverSourcesInput = {
 export const LAYOUT_MIN_COVERAGE = 0.01;
 
 // 选主要建筑时优先排除的辅助设施：传送带、分拣器、地基、电线杆、喷涂机、四向/流速器/集装机
-const IGNORED_MAIN_BUILDING_IDS = new Set<number>([
+export const IGNORED_MAIN_BUILDING_IDS = new Set<number>([
   2001, 2002, 2003,
   2011, 2012, 2013, 2014,
   1131,

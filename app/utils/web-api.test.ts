@@ -124,3 +124,23 @@ test("web-api 路由均为无 default 导出的 Resource Route 且不残留 ?_da
     assert.doesNotMatch(src, /\?_data=/, `${file} must not use Remix v2 ?_data=`);
   }
 });
+
+test("所有带 action 的路由均校验同源（checkSameOrigin）", () => {
+  const missing: string[] = [];
+  const checkRoute = (routeFile: string) => {
+    const src = readFileSync(path.resolve("app", routeFile), "utf8");
+    if (/\bexport\s+(?:async\s+)?(?:function|const)\s+action\b/.test(src)) {
+      if (!/\bcheckSameOrigin\s*\(/.test(src)) {
+        missing.push(routeFile);
+      }
+    }
+  };
+  const walk = (list: typeof routes) => {
+    for (const r of list) {
+      if (r.file) checkRoute(r.file);
+      if (r.children) walk(r.children as typeof routes);
+    }
+  };
+  walk(routes);
+  assert.deepEqual(missing, [], `以下路由 action 缺少 checkSameOrigin：${missing.join(", ")}`);
+});

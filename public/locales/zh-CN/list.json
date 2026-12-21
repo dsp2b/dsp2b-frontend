@@ -60,7 +60,6 @@
   "empty_page_desc": "当前共 {{totalPages}} 页，可以返回最后一页查看。",
   "back_to_last_page": "回到第 {{page}} 页",
   "clear_filters": "清除筛选",
-  "publish_blueprint": "发布蓝图",
   "error_title": "列表没有加载出来",
   "error_desc": "服务器没有响应。筛选条件已保留，重试不会丢失。",
   "reload": "重新加载"

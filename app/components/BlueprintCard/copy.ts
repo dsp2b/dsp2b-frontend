@@ -1,19 +1,13 @@
 import copy from "copy-to-clipboard";
-import { toast } from "sonner";
+import { notify } from "~/components/layout/notify";
+
+export { notify };
 
 export type CopyFailureReason = "not_found" | "network" | "clipboard";
 
 export type CopyBlueprintResult =
   | { ok: true }
   | { ok: false; reason: CopyFailureReason };
-
-// 轻提示封装：直接复用 sonner（与 ~/components/ui/sonner 的 Toaster 共用，不重复挂载 Toaster）
-export const notify = {
-  success: (message: string) => toast.success(message),
-  error: (message: string) => toast.error(message),
-  info: (message: string) => toast.info(message),
-  warning: (message: string) => toast.warning(message),
-};
 
 class FetchCodeError extends Error {
   reason: "not_found" | "network";
@@ -85,6 +79,8 @@ export async function copyBlueprintCode(id: string): Promise<CopyBlueprintResult
       const blobPromise = codePromise.then(
         (code) => new Blob([code], { type: "text/plain" })
       );
+      // 剪贴板写入提前拒绝且 codePromise 也失败时，防止派生 Promise 触发未处理的 rejection
+      blobPromise.catch(() => {});
       await navigator.clipboard.write([
         new ClipboardItem({ "text/plain": blobPromise }),
       ]);

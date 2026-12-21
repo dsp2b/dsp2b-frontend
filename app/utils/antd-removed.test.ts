@@ -141,3 +141,16 @@ test("除允许清单和样式表外，组件与页面不直接写色值", () =>
     `允许清单外的文件仍直接写了色值：${offenders.join(", ")}`
   );
 });
+
+test("响应式媒体查询断点统一使用 rem，不写 px 断点", () => {
+  const offenders: string[] = [];
+  const PX_BP_RE = /\(\s*(?:min|max)-width\s*:\s*\d+(?:\.\d+)?px\s*\)/;
+  for (const file of ["app/styles/app.css", ...walkFiles("app/components"), ...walkFiles("app/routes")]) {
+    if (file.endsWith(".test.ts")) continue;
+    const code = stripComments(readFileSync(file, "utf8"));
+    if (PX_BP_RE.test(code)) {
+      offenders.push(file);
+    }
+  }
+  assert.deepEqual(offenders, [], `媒体查询仍使用 px 断点：${offenders.join(", ")}`);
+});

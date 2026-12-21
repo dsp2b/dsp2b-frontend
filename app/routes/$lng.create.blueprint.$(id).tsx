@@ -252,8 +252,13 @@ export const action: ActionFunction = async ({ request, params }) => {
   if (!user) {
     return errBadRequest(request, ErrUser.UserNotLogin);
   }
+  let input: unknown;
   try {
-    const input: unknown = await request.json();
+    input = await request.json();
+  } catch {
+    return errBadRequest(request, -1);
+  }
+  try {
     const result = await saveBlueprint({
       request,
       user: { id: user.id },
@@ -316,7 +321,27 @@ type LoaderPayload = {
 };
 
 export default function CreateBlueprintPage() {
-  const { tree: initialTree, stored, user } = useLoaderData<LoaderPayload>();
+  const { tree, stored, user } = useLoaderData<LoaderPayload>();
+  // 在发布与编辑不同蓝图之间切换时重建表单状态，避免残留上一张蓝图的数据
+  return (
+    <CreateBlueprintForm
+      key={stored?.id ?? "new"}
+      initialTree={tree}
+      stored={stored}
+      user={user}
+    />
+  );
+}
+
+function CreateBlueprintForm({
+  initialTree,
+  stored,
+  user,
+}: {
+  initialTree: CollectionTree[];
+  stored: StoredBlueprint | null;
+  user: { id: string; username: string; avatar: string | null };
+}) {
   const { t } = useTranslation("publish");
   const locale = useLocale();
   const navigate = useNavigate();

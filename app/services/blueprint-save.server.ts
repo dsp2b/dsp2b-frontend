@@ -89,6 +89,18 @@ class BlueprintConflictError extends Error {
   }
 }
 
+class CollectionFullError extends Error {
+  constructor() {
+    super("collection full");
+  }
+}
+
+class CollectionInvalidError extends Error {
+  constructor() {
+    super("collection missing");
+  }
+}
+
 function singleError(
   t: TFunction,
   status: number,
@@ -474,75 +486,123 @@ export async function saveBlueprint(
   // 5. 单事务落库，出错不留半截数据
   let savedId: string;
   try {
-    savedId = await prisma.$transaction(
-      async (tx) => {
-        let bpId: string;
-        if (isCreate) {
-          const created = await tx.blueprint.create({
-            data: createData!,
-            select: { id: true },
-          });
-          bpId = created.id;
-        } else {
-          // 事务内再核对一次 updatetime，防止解析期间被其他请求并发修改
-          const latest = await tx.blueprint.findUnique({
-            where: { id: oldBlueprint!.id },
-            select: { updatetime: true },
-          });
-          if (
-            !latest ||
-            latest.updatetime.getTime() !== oldBlueprint!.updatetime.getTime()
-          ) {
-            throw new BlueprintConflictError();
-          }
-          await tx.blueprint.update({
-            where: { id: oldBlueprint!.id },
-            data: updateData!,
-          });
-          bpId = oldBlueprint!.id;
-        }
+    for (let attempt = 1; ; attempt++) {
+      try {
+        savedId = await prisma.$transaction(
+          async (tx) => {
+            let bpId: string;
+            if (isCreate) {
+              const created = await tx.blueprint.create({
+                data: createData!,
+                select: { id: true },
+              });
+              bpId = created.id;
+            } else {
+              // 事务内再核对一次 updatetime，防止解析期间被其他请求并发修改
+              const latest = await tx.blueprint.findUnique({
+                where: { id: oldBlueprint!.id },
+                select: { updatetime: true },
+              });
+              if (
+                !latest ||
+                latest.updatetime.getTime() !== oldBlueprint!.updatetime.getTime()
+              ) {
+                throw new BlueprintConflictError();
+              }
+              await tx.blueprint.update({
+                where: { id: oldBlueprint!.id },
+                data: updateData!,
+              });
+              bpId = oldBlueprint!.id;
+            }
 
-        if (shouldRewriteProducts) {
-          if (!isCreate) {
-            await tx.blueprint_product.deleteMany({
-              where: { blueprint_id: bpId },
-            });
-          }
-          if (nextStoredItems.length > 0) {
-            await tx.blueprint_product.createMany({
-              data: nextStoredItems.map((item) => ({
-                blueprint_id: bpId,
-                item_id: item.item_id,
-                role: item.role,
-                rate: item.rate,
-                count: item.count,
-              })),
-            });
-          }
-        }
+            if (shouldRewriteProducts) {
+              if (!isCreate) {
+                await tx.blueprint_product.deleteMany({
+                  where: { blueprint_id: bpId },
+                });
+              }
+              if (nextStoredItems.length > 0) {
+                await tx.blueprint_product.createMany({
+                  data: nextStoredItems.map((item) => ({
+                    blueprint_id: bpId,
+                    item_id: item.item_id,
+                    role: item.role,
+                    rate: item.rate,
+                    count: item.count,
+                  })),
+                });
+              }
+            }
 
-        if (removedCollections.length > 0) {
-          await tx.blueprint_collection.deleteMany({
-            where: {
-              blueprint_id: bpId,
-              collection_id: { in: removedCollections },
-            },
-          });
-        }
-        if (addedCollections.length > 0) {
-          await tx.blueprint_collection.createMany({
-            data: addedCollections.map((cid) => ({
-              blueprint_id: bpId,
-              collection_id: cid,
-            })),
-          });
-        }
+            if (removedCollections.length > 0) {
+              await tx.blueprint_collection.deleteMany({
+                where: {
+                  blueprint_id: bpId,
+                  collection_id: { in: removedCollections },
+                },
+              });
+            }
+            if (addedCollections.length > 0) {
+              // 事务内占住目标蓝图集并再次校验上限，避免并发保存越过 100 张限制
+              for (const cid of addedCollections) {
+                const col = await tx.collection.findUnique({
+                  where: { id: cid },
+                  select: { updatetime: true },
+                });
+                if (!col) {
+                  throw new CollectionInvalidError();
+                }
+                for (const value of [new Date(0), col.updatetime]) {
+                  await tx.collection.update({
+                    where: { id: cid },
+                    data: { updatetime: value },
+                    select: { id: true },
+                  });
+                }
+                const existingLink = await tx.blueprint_collection.findFirst({
+                  where: { blueprint_id: bpId, collection_id: cid },
+                  select: { id: true },
+                });
+                if (existingLink) continue;
+                const count = await tx.blueprint_collection.count({
+                  where: { collection_id: cid },
+                });
+                if (count >= COLLECTION_MAX_BLUEPRINTS) {
+                  throw new CollectionFullError();
+                }
+                await tx.blueprint_collection.create({
+                  data: { blueprint_id: bpId, collection_id: cid },
+                });
+              }
+            }
 
-        return bpId;
-      },
-      { timeout: 60 * 1000 }
-    );
+            return bpId;
+          },
+          { timeout: 60 * 1000 }
+        );
+        break;
+      } catch (err) {
+        if (
+          addedCollections.length > 0 &&
+          (err as { code?: string } | null)?.code === "P2034" &&
+          attempt < 5
+        ) {
+          await new Promise((resolve) =>
+            setTimeout(resolve, attempt * 20 * (0.5 + Math.random()))
+          );
+          continue;
+        }
+        throw err;
+      }
+    }
   } catch (err) {
+    if (err instanceof CollectionFullError) {
+      return singleError(t, 400, "collections", ErrBuleprint.CollectionCountLimit);
+    }
+    if (err instanceof CollectionInvalidError) {
+      return singleError(t, 400, "collections", ErrBuleprint.CollectionInvalid);
+    }
     // P2034：两个保存同时写同一张蓝图，MongoDB 让后到的失败，同样是“已被修改”
     if (
       err instanceof BlueprintConflictError ||

@@ -1,4 +1,5 @@
 import { detectPurpose } from "./blueprint-purpose.ts";
+import { markdownToPlainText } from "./plain-text.ts";
 
 export interface MaterialInput {
   item_id: number;
@@ -232,22 +233,5 @@ export function stripMarkdown(
   md?: string | null,
   maxLen: number = 160
 ): string {
-  if (!md) return "";
-  const plain = md
-    .replace(/```[\s\S]*?```/g, " ")
-    .replace(/!\[[^\]]*\]\([^)]*\)/g, " ")
-    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
-    .replace(/<[^>]+>/g, " ")
-    .replace(/`([^`]+)`/g, "$1")
-    .replace(/^[ \t]*#{1,6}[ \t]+/gm, "")
-    .replace(/^[ \t]*>[ \t]?/gm, "")
-    .replace(/^[ \t]*[-*+][ \t]+/gm, "")
-    .replace(/^[ \t]*\d+\.[ \t]+/gm, "")
-    .replace(/[*_~]+/g, "")
-    .replace(/\s+/g, " ")
-    .trim();
-  if (maxLen > 0 && plain.length > maxLen) {
-    return plain.slice(0, maxLen);
-  }
-  return plain;
+  return markdownToPlainText(md, maxLen);
 }

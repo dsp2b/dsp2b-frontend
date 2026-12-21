@@ -1,5 +1,4 @@
 import { errBadRequest } from "~/utils/errcode";
-import { APIDataResponse } from "./api";
 import { authenticator } from "./auth.server";
 import itemProtoSet from "./itemProtoSet.json";
 import techProtoSet from "./techProtoSet.json";
@@ -57,19 +56,6 @@ export type BlueprintHeader = {
   GameVersion: string;
 };
 
-export type ParseBlueprint = {
-  blueprint: BlueprintHeader;
-  buildings: Building[];
-  products: Product[];
-  // 堆叠特征（Go 解析接口算的），仙术识别用；老版本接口不返回
-  stack?: {
-    per_item?: Record<string, number>;
-    belt_same_yaw_max?: number;
-  } | null;
-};
-
-export type ParseBlueprintResponse = APIDataResponse<ParseBlueprint>;
-
 export interface Building {
   item_id: number;
   name: string;
@@ -77,35 +63,6 @@ export interface Building {
   count: number;
   // 该建筑类型上跑过的配方 id（去重）。老数据没有这个字段（解析接口以前不返回），黑盒识别时会视为「无配方」
   recipe_ids?: number[];
-}
-
-export interface Collection {
-  id: string;
-  name: string;
-}
-
-export interface Product {
-  item_id: number;
-  name: string;
-  icon_path: string;
-  count: number;
-  can_build?: boolean;
-  role?: string | null;
-  rate?: number | null;
-}
-
-export type GetRecipePanel = {
-  thing_panel: RecipePanelItem[][];
-  building_panel: RecipePanelItem[][];
-};
-
-export type GetRecipePanelResponse = APIDataResponse<GetRecipePanel>;
-
-export interface RecipePanelItem {
-  item_id: number;
-  name: string;
-  icon_path: string;
-  upgrades?: number[];
 }
 
 export interface BlueprintCardProduct {
@@ -261,48 +218,10 @@ export async function postLike(
   return success();
 }
 
-export function blueprintTags(tagIds: number[]) {
-  return tagIds.map((val) => {
-    const info = iconMap.get(val);
-    return {
-      item_id: val,
-      name: info?.Name ?? "",
-      icon_path: info?.IconPath ?? "",
-    };
-  });
-}
-
-export function blueprintPicList(pics: string[]): string[] {
-  return pics.map((val) => ossFileUrl(val));
-}
-
 export function normalizeBuildings(buildings: Building[]): Building[] {
   return buildings.map((val) => {
     const info = iconMap.get(val.item_id);
     return info ? { ...val, icon_path: info.IconPath } : val;
-  });
-}
-
-export function blueprintBuildings(buildingsJson: string): Building[] {
-  return normalizeBuildings(JSON.parse(buildingsJson) as Building[]);
-}
-
-export async function blueprintProducts(bp: blueprint): Promise<Product[]> {
-  const list = await prisma.blueprint_product.findMany({
-    where: {
-      blueprint_id: bp.id,
-    },
-  });
-  return list.map((val) => {
-    const info = iconMap.get(val.item_id);
-    return {
-      item_id: val.item_id,
-      name: info?.Name ?? "",
-      icon_path: info?.IconPath ?? "",
-      count: val.count,
-      role: val.role,
-      rate: val.rate,
-    };
   });
 }
 
@@ -628,31 +547,6 @@ export async function blueprintList(
     query,
     userId: visitor?.id ?? null,
   });
-}
-
-export class BlueprintSvc {
-  blueprint: blueprint;
-  constructor(bp: blueprint) {
-    this.blueprint = bp;
-  }
-
-  async getColletcion(userId?: string): Promise<Collection[]> {
-    const collection = await prisma.collection.findMany({
-      where: {
-        user_id: userId,
-        blueprint_collection: {
-          some: {
-            blueprint_id: this.blueprint.id,
-          },
-        },
-      },
-    });
-
-    return collection.map((val) => ({
-      id: val.id,
-      name: val.title,
-    }));
-  }
 }
 
 export async function deleteBlueprintInTx(

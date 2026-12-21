@@ -85,7 +85,16 @@ export async function action({ request, params }: ActionFunctionArgs) {
   }
 
   if (request.method === "POST") {
-    const data = await jsonData<{ action: string; like: boolean }>(request);
+    let data: { action?: string; like?: boolean };
+    try {
+      const raw = await jsonData<unknown>(request);
+      if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+        return errBadRequest(request, -1);
+      }
+      data = raw as { action?: string; like?: boolean };
+    } catch {
+      return errBadRequest(request, -1);
+    }
     const collection = await prisma.collection.findUnique({
       where: { id },
     });
@@ -98,7 +107,7 @@ export async function action({ request, params }: ActionFunctionArgs) {
     }
     switch (data.action) {
       case "like":
-        return collectionLike(request, collection, data.like);
+        return collectionLike(request, collection, Boolean(data.like));
     }
   }
 

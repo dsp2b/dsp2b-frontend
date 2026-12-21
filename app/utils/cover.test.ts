@@ -205,3 +205,29 @@ test("layoutUrl / layoutUrls / removeObject：mtime 变化时版本变化且删�
     await fsp.rm(tmpRoot, { recursive: true, force: true });
   }
 });
+
+test("storage.server 默认遵循 STORAGE_ROOT 环境变量，并发 putObject 不互相覆盖临时文件", async () => {
+  const tmpRoot = await fsp.mkdtemp(path.join(os.tmpdir(), "dsp2b-storage-env-"));
+  const prevRoot = process.env.STORAGE_ROOT;
+  process.env.STORAGE_ROOT = tmpRoot;
+  try {
+    const id = "65f1a2b3c4d5e6f708192a5d";
+    const key = layoutKey(id);
+    await Promise.all(
+      Array.from({ length: 8 }, (_, i) => putObject(key, Buffer.from(`v-${i}`)))
+    );
+    const url = await layoutUrl(id);
+    assert.ok(url && url.startsWith(`/dsp2b/${key}?v=`));
+    const map = await layoutUrls([id]);
+    assert.equal(map.get(id), url);
+    await removeObject(key);
+    assert.equal(await statObject(key), null);
+  } finally {
+    if (prevRoot === undefined) {
+      delete process.env.STORAGE_ROOT;
+    } else {
+      process.env.STORAGE_ROOT = prevRoot;
+    }
+    await fsp.rm(tmpRoot, { recursive: true, force: true });
+  }
+});

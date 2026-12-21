@@ -23,9 +23,10 @@ import { validateReplaceBody } from "~/utils/replace";
 const MAX_BLUEPRINTS_PER_COLLECTION = 100;
 
 class CollectionFullError extends Error {}
+class CollectionMissingError extends Error {}
 
 /**
- * 一次保存全部勾选变化；任何一个蓝图集超过上限就全部不生效并返回 false。
+ * 一次保存全部勾选变化；任何一个蓝图集超过上限就全部不生效并返回 "full"。
  * 库里没有唯一索引，所以先占住蓝图集这条记录：同时收藏到同一个蓝图集的请求会写冲突（P2034）并重跑，
  * 不会插入重复行，也不会一起越过上限。
  */
@@ -33,17 +34,20 @@ async function saveCollect(
   blueprintId: string,
   addIds: string[],
   removeIds: string[]
-): Promise<boolean> {
+): Promise<"ok" | "full" | "missing"> {
   for (let attempt = 1; ; attempt++) {
     try {
       await prisma.$transaction(async (tx) => {
         for (const cid of addIds) {
           // 先改成别的值再改回去：写入相同的值不算修改，占不住这条记录
-          const { updatetime } = await tx.collection.findUniqueOrThrow({
+          const col = await tx.collection.findUnique({
             where: { id: cid },
             select: { updatetime: true },
           });
-          for (const value of [new Date(0), updatetime]) {
+          if (!col) {
+            throw new CollectionMissingError();
+          }
+          for (const value of [new Date(0), col.updatetime]) {
             await tx.collection.update({
               where: { id: cid },
               data: { updatetime: value },
@@ -74,9 +78,10 @@ async function saveCollect(
           });
         }
       });
-      return true;
+      return "ok";
     } catch (err) {
-      if (err instanceof CollectionFullError) return false;
+      if (err instanceof CollectionFullError) return "full";
+      if (err instanceof CollectionMissingError) return "missing";
       if ((err as { code?: unknown } | null)?.code !== "P2034" || attempt >= 10) {
         throw err;
       }
@@ -187,14 +192,23 @@ export async function action({ request, params }: ActionFunctionArgs) {
     }
 
     if (request.method === "POST") {
-      const data = await jsonData<{
-        action: string;
+      let data: {
+        action?: string;
         like?: boolean;
         checked?: "add" | "remove";
         collection_id?: string;
-        add?: string[];
-        remove?: string[];
-      }>(request);
+        add?: unknown;
+        remove?: unknown;
+      };
+      try {
+        const raw = await jsonData<unknown>(request);
+        if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+          return errBadRequest(request, -1);
+        }
+        data = raw as typeof data;
+      } catch {
+        return errBadRequest(request, -1);
+      }
       const blueprint = await prisma.blueprint.findUnique({
         where: { id },
       });
@@ -284,12 +298,21 @@ export async function action({ request, params }: ActionFunctionArgs) {
           // 支持批量保存（add / remove 数组）以及单个切换（collection_id + checked）
           const addIds = new Set<string>();
           const removeIds = new Set<string>();
-          if (Array.isArray(data.add) || Array.isArray(data.remove)) {
-            for (const cid of data.add ?? []) {
+          if (data.add !== undefined || data.remove !== undefined) {
+            if (
+              (data.add !== undefined && !Array.isArray(data.add)) ||
+              (data.remove !== undefined && !Array.isArray(data.remove))
+            ) {
+              return errBadRequest(request, -1);
+            }
+            for (const cid of (data.add as unknown[]) ?? []) {
               if (typeof cid === "string") addIds.add(cid);
             }
-            for (const cid of data.remove ?? []) {
-              if (typeof cid === "string") removeIds.add(cid);
+            for (const cid of (data.remove as unknown[]) ?? []) {
+              if (typeof cid === "string") {
+                removeIds.add(cid);
+                addIds.delete(cid);
+              }
             }
           } else if (data.collection_id) {
             if (data.checked === "add") {
@@ -322,13 +345,16 @@ export async function action({ request, params }: ActionFunctionArgs) {
             return errBadRequest(request, ErrCollection.NotFound);
           }
 
-          const saved = await saveCollect(
+          const saveStatus = await saveCollect(
             blueprint.id,
             Array.from(addIds),
             Array.from(removeIds)
           );
-          if (!saved) {
+          if (saveStatus === "full") {
             return errBadRequest(request, ErrBuleprint.CollectionCountLimit);
+          }
+          if (saveStatus === "missing") {
+            return errBadRequest(request, ErrCollection.NotFound);
           }
 
           for (const cid of allTargetIds) {

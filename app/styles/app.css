@@ -163,7 +163,7 @@
 }
 
 /* 页面有固定底栏时，手机上给页尾和轻提示让出位置（高度含安全区） */
-@media (max-width: 820.98px) {
+@media (width < 51.3125rem) {
 	body:has([data-bottom-bar]) [data-slot="site-footer"] {
 		padding-bottom: calc(4.5rem + env(safe-area-inset-bottom));
 	}

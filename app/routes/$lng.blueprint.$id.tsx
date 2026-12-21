@@ -6,7 +6,6 @@ import {
   useMemo,
   useRef,
   useState,
-  useSyncExternalStore,
 } from "react";
 import type {
   LinksFunction,
@@ -113,6 +112,7 @@ import {
   type NoProductReason,
   type SprayNoteKind,
 } from "~/utils/material-groups";
+import { useIsDesktop } from "~/lib/use-is-desktop";
 import { layoutUrl } from "~/utils/storage.server";
 import { ossFileUrl } from "~/utils/utils.server";
 
@@ -452,15 +452,6 @@ export function ErrorBoundary() {
   return <ErrorView error={error} locale={locale} />;
 }
 
-const DESKTOP_QUERY = "(min-width: 821px)";
-function subscribeDesktop(callback: () => void) {
-  const media = window.matchMedia(DESKTOP_QUERY);
-  media.addEventListener("change", callback);
-  return () => media.removeEventListener("change", callback);
-}
-const getDesktop = () => window.matchMedia(DESKTOP_QUERY).matches;
-const getServerDesktop = () => true;
-
 interface CollectOption {
   id: string;
   title: string;
@@ -523,11 +514,7 @@ function CollectDialog({
   onSaved: (collected: boolean) => void;
 }) {
   const { t } = useTranslation("detail");
-  const isDesktop = useSyncExternalStore(
-    subscribeDesktop,
-    getDesktop,
-    getServerDesktop
-  );
+  const isDesktop = useIsDesktop();
 
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);

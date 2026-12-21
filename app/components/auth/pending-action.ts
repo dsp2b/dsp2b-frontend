@@ -131,7 +131,11 @@ export function consumeOAuthSuccessCookie(): "qq" | "discord" | null {
   );
   if (!match) return null;
   const value = decodeURIComponent(match[1]);
-  document.cookie = `${OAUTH_SUCCESS_COOKIE}=; Path=/; Max-Age=0; SameSite=Lax`;
+  const secure =
+    typeof window !== "undefined" && window.location.protocol === "https:"
+      ? "; Secure"
+      : "";
+  document.cookie = `${OAUTH_SUCCESS_COOKIE}=; Path=/; Max-Age=0; SameSite=Lax${secure}`;
   if (value === "qq" || value === "discord") {
     return value;
   }

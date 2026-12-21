@@ -107,3 +107,30 @@ export function pictureUrl(key?: string | null): string {
   }
   return "/dsp2b/" + key;
 }
+
+export type UploadQueueEntry = {
+  id: string;
+  key?: string;
+};
+
+// 并行上传完成一项后，按放入队列的顺序把已完成的 key 拼回 value，并清掉队头已落位的项
+export function settleUploadQueue(
+  queue: UploadQueueEntry[],
+  currentKeys: readonly string[],
+  id: string,
+  key: string
+): string[] {
+  const entry = queue.find((e) => e.id === id);
+  if (entry) {
+    entry.key = key;
+  }
+  const settled = queue.filter((e) => e.key).map((e) => e.key as string);
+  const next = [
+    ...currentKeys.filter((k) => !settled.includes(k)),
+    ...settled,
+  ];
+  while (queue.length > 0 && queue[0].key) {
+    queue.shift();
+  }
+  return next;
+}

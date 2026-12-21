@@ -7,6 +7,7 @@ import prisma from "~/db.server";
 import { type UserAuth, UserSvc } from "./user.server.ts";
 import { ossFileUrl } from "~/utils/utils.server";
 import { oauth_type } from "@prisma/client";
+import { emailLookupCandidates } from "~/utils/account-input";
 import { isSessionValid, oauthEmailToStore } from "~/utils/session-policy";
 import {
   discordOAuth,
@@ -205,9 +206,10 @@ export async function oauthVerify(
   // 未验证的邮箱不能关联已有账号，也不写进新账号
   const email = oauthEmailToStore(options.email, options.verified);
   if (email) {
-    // 根据email搜索并绑定
+    // 兼容历史库中大小写不同的邮箱
+    const candidates = emailLookupCandidates(options.email);
     const userByEmail = await prisma.user.findFirst({
-      where: { email },
+      where: { email: { in: candidates.length > 0 ? candidates : [email] } },
       select: { id: true, username: true, avatar: true },
     });
     if (userByEmail) {

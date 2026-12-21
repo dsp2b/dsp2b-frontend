@@ -2,7 +2,6 @@ import {
   useEffect,
   useId,
   useState,
-  useSyncExternalStore,
   type ReactNode,
 } from "react";
 import { useTranslation } from "react-i18next";
@@ -15,6 +14,8 @@ import {
   PlusIcon,
   XIcon,
 } from "lucide-react";
+
+import { useIsDesktop } from "~/lib/use-is-desktop";
 
 import { ItemIcon } from "~/components/ItemIcon";
 import { RecipeGrid } from "~/components/RecipePanel/RecipeGrid";
@@ -77,15 +78,6 @@ interface Picking {
   index: number;
   field: PickField;
 }
-
-const DESKTOP_QUERY = "(min-width: 821px)";
-function subscribeDesktop(callback: () => void) {
-  const media = window.matchMedia(DESKTOP_QUERY);
-  media.addEventListener("change", callback);
-  return () => media.removeEventListener("change", callback);
-}
-const getDesktop = () => window.matchMedia(DESKTOP_QUERY).matches;
-const getServerDesktop = () => true;
 
 async function copyText(text: string): Promise<boolean> {
   try {
@@ -161,11 +153,7 @@ export function BuildingReplace({
 }: BuildingReplaceProps) {
   const { t, i18n } = useTranslation("replace", { useSuspense: false });
   const locale = useLocale();
-  const isDesktop = useSyncExternalStore(
-    subscribeDesktop,
-    getDesktop,
-    getServerDesktop
-  );
+  const isDesktop = useIsDesktop();
   const hintId = useId();
 
   const [nsReady, setNsReady] = useState(() =>

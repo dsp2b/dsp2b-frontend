@@ -1,3 +1,4 @@
+import { IGNORED_MAIN_BUILDING_IDS } from "./cover.ts";
 import { itemName } from "./item-name.ts";
 
 export interface CardSummaryProduct {
@@ -83,16 +84,6 @@ export interface CardSummaryResult {
 }
 
 const KNOWN_ROLES = new Set(["main", "byproduct", "surplus", "input"]);
-
-// 选主要建筑时排除传送带、分拣器、地基、电线杆、喷涂机、分流器等辅助设施
-const IGNORED_MAIN_BUILDING_IDS = new Set<number>([
-  2001, 2002, 2003,
-  2011, 2012, 2013, 2014,
-  1131,
-  2201, 2202, 2212,
-  2313,
-  2020, 2030, 2040,
-]);
 
 export function formatCount(value: number, locale: string): string {
   return new Intl.NumberFormat(locale, {

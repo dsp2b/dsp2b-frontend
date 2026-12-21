@@ -55,11 +55,23 @@ export async function action({ request }: ActionFunctionArgs) {
       const url = new URL(request.url);
       const act = url.searchParams.get("action");
       if (act === "parse") {
-        const data = await jsonData<{
-          blueprint: string;
-          title?: string;
-          description?: string;
-        }>(request);
+        let data: {
+          blueprint?: unknown;
+          title?: unknown;
+          description?: unknown;
+        };
+        try {
+          const raw = await jsonData<unknown>(request);
+          if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+            return errBadRequest(request, -1);
+          }
+          data = raw as typeof data;
+        } catch {
+          return errBadRequest(request, -1);
+        }
+        if (typeof data.blueprint !== "string" || data.blueprint.trim().length === 0) {
+          return errBadRequest(request, -1);
+        }
         const resp = await parseBlueprint(data.blueprint);
         if (!resp.ok) {
           return resp;
@@ -92,8 +104,9 @@ export async function action({ request }: ActionFunctionArgs) {
         }
         const parsed = body.data as Record<string, unknown>;
         const detected = detectBlueprint({
-          title: data.title,
-          description: data.description,
+          title: typeof data.title === "string" ? data.title : undefined,
+          description:
+            typeof data.description === "string" ? data.description : undefined,
           parsed: parsed as ParsedBlueprintInput,
         });
         return json(

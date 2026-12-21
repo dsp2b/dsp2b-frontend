@@ -10,6 +10,7 @@ import {
   useLocation,
   useNavigate,
   useParams,
+  useRevalidator,
   useRouteError,
   useRouteLoaderData,
 } from "react-router";
@@ -128,6 +129,7 @@ export default function App() {
   const loaderData = useLoaderData<typeof loader>();
   const location = useLocation();
   const navigate = useNavigate();
+  const revalidator = useRevalidator();
   const { i18n } = useTranslation();
 
   const [locale, setLocale] = useState(loaderData.locale);
@@ -253,7 +255,11 @@ export default function App() {
             resolvedTheme={resolvedTheme}
             onThemeChange={handleThemeChange}
             onLocaleChange={handleLocaleChange}
-            onLogout={() => setUser(undefined)}
+            onLogout={() => {
+              setUser(undefined);
+              // 立即重跑当前路由 loader，让需要登录或私有页面及时切换/跳转
+              revalidator.revalidate();
+            }}
           >
             <Outlet />
           </MainLayout>

@@ -1,11 +1,3 @@
-export async function formData(
-  request: Request
-): Promise<{ [key: string]: string }> {
-  return Object.fromEntries(
-    (await request.formData()).entries()
-  ) as unknown as any;
-}
-
 export async function jsonData<T>(request: Request): Promise<T> {
   return (await request.json()) as T;
 }
@@ -17,25 +9,6 @@ export function ossFileUrl(path?: string | null) {
     return "";
   }
   return "/dsp2b/" + path;
-}
-
-export function thumbnailUrl(
-  path?: string | null,
-  width: number = 270,
-  height: number = 200
-) {
-  if (!path) {
-    return "";
-  }
-  return (
-    process.env.API_URL +
-    "/image/thumbnail/" +
-    width +
-    "/" +
-    height +
-    "/" +
-    path
-  );
 }
 
 // 通知 Go 服务有蓝图集更新。它不可达时 fetch 会 reject：不接住就是未处理的 rejection，

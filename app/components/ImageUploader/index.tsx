@@ -42,7 +42,9 @@ import {
   UPLOAD_RATE_LIMIT,
   checkFile,
   pictureUrl,
+  settleUploadQueue,
   sniffImage,
+  type UploadQueueEntry,
   type UploadRefusal,
   type UploadType,
 } from "~/utils/upload-rules";
@@ -103,7 +105,7 @@ export function ImageUploader({
   // 并行上传时几份结果会前后到达，按放入顺序拼回 value，所以要记住最新的 value 和还没完成的项
   const valueRef = useRef(value);
   const itemsRef = useRef<PendingItem[]>([]);
-  const queue = useRef<{ id: string; key?: string }[]>([]);
+  const queue = useRef<UploadQueueEntry[]>([]);
   const focusAfterMove = useRef<{ id: string; dir: MoveDir } | null>(null);
   const onBusyChangeRef = useRef(onBusyChange);
   // 提交后同步最新值；回调都在提交之后才触发
@@ -129,33 +131,29 @@ export function ImageUploader({
     if (at !== -1) {
       q.splice(at, 1);
     }
+    while (q.length > 0 && q[0].key) {
+      q.shift();
+    }
+  };
+
+  const dropPendingItem = (id: string) => {
+    aborts.get(id)?.abort();
+    aborts.delete(id);
+    updateItems(itemsRef.current.filter((it) => it.id !== id));
   };
 
   const removeItem = (id: string) => {
-    aborts.get(id)?.abort();
-    aborts.delete(id);
     leaveQueue(id);
-    updateItems(itemsRef.current.filter((it) => it.id !== id));
+    dropPendingItem(id);
   };
 
   // 已完成的按放入顺序排在 value 最后；前面的还没传完时，后面的 key 先进 value，等前面完成后再排回去
   const finish = (id: string, key: string) => {
-    const q = queue.current;
-    const entry = q.find((e) => e.id === id);
-    if (entry) {
-      entry.key = key;
-    }
-    const settled = q.filter((e) => e.key).map((e) => e.key as string);
-    const next = [
-      ...valueRef.current.filter((k) => !settled.includes(k)),
-      ...settled,
-    ];
+    const next = settleUploadQueue(queue.current, valueRef.current, id, key);
     valueRef.current = next;
     onChange(next);
-    while (q.length && q[0].key) {
-      q.shift();
-    }
-    removeItem(id);
+    // 不调用 leaveQueue：若前面还有未完成项，必须保留本项在队列里的占位，等前面完成后重排
+    dropPendingItem(id);
   };
 
   const start = (item: PendingItem) => {

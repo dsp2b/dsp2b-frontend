@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import {
   claimNextPendingJob,
+  defaultCoverQueueRoot,
   enqueueCover,
   estimateBuildingCoverage,
   getCoverQueueStatus,
@@ -365,5 +366,20 @@ test("总让进程崩溃的任务：恢复时计入次数，第 3 次后写失�
     assert.equal(rec?.reason, "worker interrupted");
   } finally {
     await env.cleanup();
+  }
+});
+
+test("defaultCoverQueueRoot 在未设 COVER_JOBS_DIR 时跟随 STORAGE_ROOT", () => {
+  const prevJobs = process.env.COVER_JOBS_DIR;
+  const prevStorage = process.env.STORAGE_ROOT;
+  delete process.env.COVER_JOBS_DIR;
+  process.env.STORAGE_ROOT = "/custom/vol";
+  try {
+    assert.equal(defaultCoverQueueRoot(), "/custom/vol/cover-jobs");
+  } finally {
+    if (prevJobs === undefined) delete process.env.COVER_JOBS_DIR;
+    else process.env.COVER_JOBS_DIR = prevJobs;
+    if (prevStorage === undefined) delete process.env.STORAGE_ROOT;
+    else process.env.STORAGE_ROOT = prevStorage;
   }
 });
