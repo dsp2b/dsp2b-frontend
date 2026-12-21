@@ -82,7 +82,7 @@ function CompareRow({
       </td>
 
       {/* 标题与作者 */}
-      <td className="min-w-[130px] max-w-[230px] px-3 py-2.5 align-middle max-md:col-start-2 max-md:min-w-0 max-md:max-w-none max-md:p-0">
+      <td className="px-3 py-2.5 align-middle max-md:col-start-2 max-md:min-w-0 max-md:p-0">
         <Link
           to={detailUrl}
           className="block truncate font-medium text-foreground hover:text-primary"
@@ -96,12 +96,12 @@ function CompareRow({
       </td>
 
       {/* 每分钟产出 */}
-      <td className="max-w-[240px] px-3 py-2.5 align-middle max-md:col-start-2 max-md:min-w-0 max-md:max-w-none max-md:p-0">
+      <td className="px-3 py-2.5 align-middle max-md:col-start-2 max-md:min-w-0 max-md:p-0">
         <OutputSummaryLine output={summary.output} compact />
       </td>
 
       {/* 每分钟需要 */}
-      <td className="max-w-[240px] px-3 py-2.5 align-middle max-md:col-start-2 max-md:min-w-0 max-md:max-w-none max-md:p-0">
+      <td className="px-3 py-2.5 align-middle max-md:col-start-2 max-md:min-w-0 max-md:p-0">
         <InputSummaryLine input={summary.input} compact />
       </td>
 
@@ -110,8 +110,8 @@ function CompareRow({
         {areaText}
       </td>
 
-      {/* 建筑总数：窄桌面优先隐藏（<1280px 隐藏），手机隐藏 */}
-      <td className="hidden whitespace-nowrap px-3 py-2.5 text-right align-middle font-[family-name:var(--font-num)] text-sm font-bold tabular-nums text-foreground xl:table-cell">
+      {/* 建筑总数：表格宽度不足时最先隐藏，手机隐藏 */}
+      <td className="hidden whitespace-nowrap px-3 py-2.5 text-right align-middle font-[family-name:var(--font-num)] text-sm font-bold tabular-nums text-foreground md:@min-[54rem]:table-cell">
         {bp.building_count > 0 ? formatCount(bp.building_count, locale) : "–"}
       </td>
 
@@ -144,8 +144,9 @@ export function BlueprintCompareTable({
   const { t } = useTranslation("list");
 
   return (
-    <div className="w-full min-w-0">
-      <table className="w-full border-collapse text-sm max-md:block">
+    <div className="@container w-full min-w-0">
+      {/* 固定列宽：左侧有筛选面板时可用宽度变窄，内容截断而不是把页面撑宽 */}
+      <table className="w-full table-fixed border-collapse text-sm max-md:block">
         <thead className="max-md:hidden">
           <tr className="border-b border-input text-left text-xs font-medium text-muted-foreground">
             <th className="w-[84px] py-2 pl-0 pr-3 font-medium">
@@ -160,13 +161,13 @@ export function BlueprintCompareTable({
             <th className="whitespace-nowrap px-3 py-2 font-medium">
               {t("col_inputs")}
             </th>
-            <th className="whitespace-nowrap px-3 py-2 text-right font-medium">
+            <th className="w-32 whitespace-nowrap px-3 py-2 text-right font-medium">
               {t("col_area")}
             </th>
-            <th className="hidden whitespace-nowrap px-3 py-2 text-right font-medium xl:table-cell">
+            <th className="hidden w-24 whitespace-nowrap px-3 py-2 text-right font-medium md:@min-[54rem]:table-cell">
               {t("col_buildings")}
             </th>
-            <th className="py-2 pl-3 pr-0 text-right font-medium">
+            <th className="w-24 py-2 pl-3 pr-0 text-right font-medium">
               <span className="sr-only">{t("col_actions")}</span>
             </th>
           </tr>

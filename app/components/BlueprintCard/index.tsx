@@ -94,7 +94,12 @@ export function OutputSummaryLine({
 
   if (output.kind === "mall") {
     return (
-      <div className="flex min-h-8 items-center gap-1 overflow-hidden whitespace-nowrap">
+      <div
+        className={cn(
+          "flex min-h-8 items-center gap-1 whitespace-nowrap",
+          compact ? "flex-wrap" : "overflow-hidden"
+        )}
+      >
         {output.items.map((item) => (
           <span key={item.itemId} title={item.name} className="shrink-0">
             <ItemIcon id={item.itemId} size={compact ? 22 : 24} />
@@ -132,7 +137,12 @@ export function OutputSummaryLine({
 
   if (output.kind === "legacy") {
     return (
-      <div className="flex min-h-8 items-center gap-1 overflow-hidden whitespace-nowrap">
+      <div
+        className={cn(
+          "flex min-h-8 items-center gap-1 whitespace-nowrap",
+          compact ? "flex-wrap" : "overflow-hidden"
+        )}
+      >
         <span className="mr-0.5 shrink-0 text-xs text-muted-foreground">
           {t("legacy_items_label")}
         </span>
@@ -187,7 +197,13 @@ export function InputSummaryLine({
       return <div className="min-h-6" aria-hidden="true" />;
     }
     return (
-      <div className="flex min-h-6 items-center gap-x-2.5 gap-y-1 overflow-hidden text-xs text-muted-foreground whitespace-nowrap">
+      <div
+        className={cn(
+          "flex min-h-6 items-center gap-x-2.5 gap-y-1 whitespace-nowrap text-xs text-muted-foreground",
+          // 对比表的列较窄：放不下就换行，数字截掉一半会被看错
+          compact ? "flex-wrap" : "overflow-hidden"
+        )}
+      >
         {input.inputs.length > 0 && (
           <>
             {!compact && <span className="shrink-0">{t("needs")}</span>}
