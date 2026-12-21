@@ -88,5 +88,5 @@ test("app/routes.ts 所有路由文件均存在且不占用 /api 前缀", () => 
     }
   };
   walk(routes);
-  assert.equal(seenFiles.length, 28);
+  assert.equal(seenFiles.length, 29);
 });

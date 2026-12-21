@@ -15,6 +15,14 @@ export enum ErrUser {
   UserNotLogin,
   BindDiscord,
   BindQQ,
+  VerifyCodeRequired,
+  VerifyCodeInvalid,
+  VerifyCodeExpired,
+  VerifyCodeTooManyAttempts,
+  SendEmailFailed,
+  PasswordIsRequire,
+  LoginFailed,
+  VerifyCodeRetryAfter,
 }
 
 

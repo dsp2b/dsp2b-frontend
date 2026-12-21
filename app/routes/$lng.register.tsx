@@ -1,113 +1,95 @@
-import { ActionFunction } from "react-router";
-import { useFetcher } from "react-router";
-import { Button, Card, Form, Input, Space, Typography, message } from "antd";
+import { useParams } from "react-router";
+import { Button, Card, Form, Input, Typography, message } from "antd";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import validator from "validator";
-import { ErrUser } from "~/code/user";
-import prisma from "~/db.server";
-import { UserSvc } from "~/services/user.server.ts";
-import { CodeError, errBadRequest } from "~/utils/errcode";
-import { success } from "~/utils/httputils";
-
-export const action: ActionFunction = async ({ request }) => {
-  const form = await request.formData();
-  const email = form.get("email")?.toString();
-  if (!email) {
-    return errBadRequest(request, -1);
-  }
-  if (!validator.isEmail(email)) {
-    return errBadRequest(request, ErrUser.EmailInvalid);
-  }
-  if (form.get("action")?.toString() === "requestEmailVcode") {
-    return await UserSvc.requestRegisterEmail(
-      request,
-      form.get("email")!.toString()
-    );
-  }
-  // 判断验证码是否正确且没超过半个小时
-  const vcode = form.get("email_vcode")?.toString();
-  const username = form.get("username")?.toString();
-  const password = form.get("password")?.toString();
-  const password2 = form.get("password2")?.toString();
-  if (!vcode || !username || !password || !password2) {
-    return errBadRequest(request, -1);
-  }
-  if (password !== password2) {
-    return errBadRequest(request, ErrUser.PasswordNotMatch);
-  }
-  if (!UserSvc.isStrongPassword(password)) {
-    return errBadRequest(request, ErrUser.PasswordTooSimple);
-  }
-  if (!UserSvc.isUsernameValid(username)) {
-    return errBadRequest(request, ErrUser.UsernameInvalid);
-  }
-  //判断用户名重复
-  const user = await prisma.user.findUnique({
-    where: {
-      username: username,
-    },
-  });
-  if (user) {
-    return errBadRequest(request, ErrUser.UsernameExist);
-  }
-  await prisma.user.create({
-    data: {
-      username: username,
-      email: email,
-      password: UserSvc.hashPassword(password),
-    },
-  });
-  return success({});
-};
 
 export default function Register() {
-  const fetcher = useFetcher<CodeError>({ key: "register" });
-  const requestEmailVcode = useFetcher<CodeError>({
-    key: "requestEmailVcode",
-  });
+  const { lng } = useParams();
   const [getVcodeTimer, setGetVcodeTimer] = useState(0);
+  const [sendingCode, setSendingCode] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
   const [email, setEmail] = useState("");
   const { t } = useTranslation();
+
+  const countingDown = getVcodeTimer > 0;
   useEffect(() => {
-    if (fetcher.state == "idle" && fetcher.data) {
-      if (fetcher.data.code) {
-        message.error({
-          content: fetcher.data?.msg,
-          duration: 3,
-        });
+    if (!countingDown) return;
+    const timer = setInterval(() => {
+      setGetVcodeTimer((v) => (v <= 1 ? 0 : v - 1));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [countingDown]);
+
+  async function handleSendCode() {
+    if (!email) {
+      message.error({ content: t("require_email"), duration: 3 });
+      return;
+    }
+    setSendingCode(true);
+    try {
+      const resp = await fetch("/web-api/auth", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "sendCode",
+          purpose: "register",
+          email,
+          lng,
+        }),
+      });
+      const data = await resp.json();
+      if (data.code) {
+        message.error({ content: data.msg, duration: 3 });
+      } else {
+        setGetVcodeTimer(data.data?.retryAfter ?? 60);
+      }
+    } finally {
+      setSendingCode(false);
+    }
+  }
+
+  async function handleRegister(values: {
+    username: string;
+    email: string;
+    email_vcode: string;
+    password: string;
+    password2: string;
+  }) {
+    if (values.password !== values.password2) {
+      message.error({ content: t("repassword"), duration: 3 });
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const resp = await fetch("/web-api/auth", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "register",
+          email: values.email,
+          code: values.email_vcode,
+          username: values.username,
+          password: values.password,
+          lng,
+        }),
+      });
+      const data = await resp.json();
+      if (data.code) {
+        message.error({ content: data.msg, duration: 3 });
       } else {
         message.success({
           content: t("register_success"),
           duration: 3,
           onClose() {
-            window.location.href = "./login";
+            window.location.href = "/";
           },
         });
       }
+    } finally {
+      setSubmitting(false);
     }
-  }, [fetcher]);
-  useEffect(() => {
-    if (requestEmailVcode.state == "idle" && requestEmailVcode.data) {
-      if (requestEmailVcode.data.code) {
-        setGetVcodeTimer(0);
-        message.error({
-          content: requestEmailVcode.data?.msg,
-          duration: 3,
-        });
-      } else {
-        setGetVcodeTimer(60);
-        const timer = setInterval(() => {
-          setGetVcodeTimer((v) => {
-            if (v <= 0) {
-              clearInterval(timer);
-            }
-            return v - 1;
-          });
-        }, 1000);
-      }
-    }
-  }, [requestEmailVcode]);
+  }
+
   return (
     <div className="flex flex-col items-center w-full gap-2">
       <div>
@@ -129,9 +111,7 @@ export default function Register() {
           layout="vertical"
           initialValues={{ remember: true }}
           onFinish={(values) => {
-            fetcher.submit(values, {
-              method: "POST",
-            });
+            void handleRegister(values);
             return false;
           }}
         >
@@ -159,24 +139,8 @@ export default function Register() {
               <Button
                 type="primary"
                 disabled={getVcodeTimer > 0}
-                loading={requestEmailVcode.state == "loading"}
-                onClick={() => {
-                  if (!email) {
-                    message.error({
-                      content: t("require_email"),
-                      duration: 3,
-                    });
-                    return;
-                  }
-                  requestEmailVcode.submit(
-                    {
-                      email: email,
-                      action: "requestEmailVcode",
-                    },
-                    { method: "POST" }
-                  );
-                  setGetVcodeTimer(60);
-                }}
+                loading={sendingCode}
+                onClick={() => void handleSendCode()}
               >
                 {getVcodeTimer > 0 ? `请等待${getVcodeTimer}秒` : "获取验证码"}
               </Button>
@@ -185,19 +149,24 @@ export default function Register() {
           <Form.Item
             name="password"
             label={t("password")}
-            rules={[{ required: true }, { type: "string", min: 6, max: 16 }]}
+            rules={[{ required: true }, { type: "string", min: 8, max: 64 }]}
           >
             <Input.Password name="password" required />
           </Form.Item>
           <Form.Item
             name="password2"
             label={t("repassword")}
-            rules={[{ required: true }, { type: "string", min: 6, max: 16 }]}
+            rules={[{ required: true }, { type: "string", min: 8, max: 64 }]}
           >
             <Input.Password name="password2" required />
           </Form.Item>
           <Form.Item>
-            <Button type="primary" htmlType="submit" className="w-full">
+            <Button
+              type="primary"
+              htmlType="submit"
+              loading={submitting}
+              className="w-full"
+            >
               {t("register")}
             </Button>
             <Button type="link" href="./login" className="float-right">

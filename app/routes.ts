@@ -4,6 +4,7 @@ export default [
   index("routes/_index.tsx"),
   route("health", "routes/health.tsx"),
   route("upload", "routes/upload.tsx"),
+  route("web-api/auth", "routes/web-api.auth.ts"),
   route("web-api/blueprint", "routes/web-api.blueprint.ts"),
   route("web-api/blueprint/:id", "routes/web-api.blueprint.$id.ts"),
   route("web-api/collection/:id", "routes/web-api.collection.$id.ts"),
