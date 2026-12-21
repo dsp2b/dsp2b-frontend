@@ -1,22 +1,22 @@
-// 文字标签的选择面板：一列可选标签（带 icon）+ 搜索框 + 可选的「输入新名字创建」。
+// 文字标签的选择面板：一列可选标签（带 icon）+ 搜索框。
 //
-// 列表页搜索、详情页编辑都用这一个组件。
-// 受控：value 是已选标签定义数组，onChange 回传新的定义数组。
-// 「allowCreate」开了才显示自由输入创建（搜索场景不建新标签，只有编辑蓝图时才建）。
+// 详情页编辑用这一个组件。受控：value 是已选标签定义数组，onChange 回传新的定义数组。
 // 「systemLocked」开了系统标签只显示已选状态、不可切换（系统标签由识别逻辑决定）。
 // 「showSystem」关掉不列系统标签。
 // 颜色分两套：可勾选的 CheckableTag 选中态用实色（tagColor，深浅模式都一样）；
 // 只读 Tag 用 antd 预设色（tagPreset），由 antd 按明暗算法配淡底同色字。
+//
+// 一之哥定：不允许用户自建标签（2026-12-21），这里只有「从已有标签里选」，没有创建入口。
+// 服务端两个入口也只认 tag_def 里已有的（findUserTag），别把创建加回来。
 
 import { useRequest } from "~/utils/api";
-import { Divider, Input, Tag, Typography, message, theme } from "antd";
-import { SearchOutlined, PlusOutlined } from "@ant-design/icons";
+import { Input, Tag, Typography, message, theme } from "antd";
+import { SearchOutlined } from "@ant-design/icons";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   SYSTEM_TAGS,
   SYSTEM_TAG_KEYS,
-  isValidUserTagName,
   type TagDef,
 } from "~/utils/blueprint-tag";
 import { TagIcon } from "./icons";
@@ -38,9 +38,6 @@ export const tagPreset = (d: Pick<TagDef, "color" | "preset" | "kind">) =>
 type Props = {
   value: TagDef[];
   onChange: (next: TagDef[]) => void;
-  // 新建用户标签：把名字变成定义（服务端 upsert 由调用方在提交时做，这里只管 UI 状态）
-  onCreate?: (name: string) => Promise<TagDef | null>;
-  allowCreate?: boolean;
   max?: number;
   systemLocked?: boolean;
   showSystem?: boolean;
@@ -50,8 +47,6 @@ type Props = {
 const TagPickerPanel: React.FC<Props> = ({
   value,
   onChange,
-  onCreate,
-  allowCreate = false,
   max = 10,
   systemLocked = false,
   showSystem = true,
@@ -60,7 +55,6 @@ const TagPickerPanel: React.FC<Props> = ({
   const { t } = useTranslation();
   const { token } = theme.useToken();
   const [keyword, setKeyword] = useState("");
-  const [creating, setCreating] = useState(false);
   // 搜索面板数据走 web-api/blueprint? action=tag_panel（和 recipe_panel 同一个 resource route）。
   // 只在挂载时拉一次；useRequest 返回的对象每次 render 都是新引用，不放进依赖里。
   const panel = useRequest<TagPanelData>("/web-api/blueprint");
@@ -106,26 +100,6 @@ const TagPickerPanel: React.FC<Props> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [showSystem, systemLocked, userTags, kw, selectedKeys]);
 
-  // 输入了关键词、列表里没有同名、且允许新建 → 显示「创建」
-  const trimmed = keyword.trim();
-  const exists = all.some((d) => d.name === trimmed);
-  const canCreate =
-    allowCreate && kw.length > 0 && isValidUserTagName(trimmed) && !exists;
-
-  const create = async () => {
-    if (!onCreate || !canCreate) return;
-    setCreating(true);
-    try {
-      const d = await onCreate(trimmed);
-      if (d) {
-        setKeyword("");
-        if (!selectedKeys.has(d.key) && !full) onChange([...value, d]);
-      }
-    } finally {
-      setCreating(false);
-    }
-  };
-
   return (
     <div style={{ width: 420, maxWidth: "90vw", ...style }}>
       <Input
@@ -134,14 +108,6 @@ const TagPickerPanel: React.FC<Props> = ({
         placeholder={t("search_tag_placeholder")}
         value={keyword}
         onChange={(e) => setKeyword(e.target.value)}
-        onPressEnter={create}
-        suffix={
-          canCreate ? (
-            <Typography.Link onClick={create} disabled={creating}>
-              <PlusOutlined /> {t("create_tag")}
-            </Typography.Link>
-          ) : null
-        }
         allowClear
       />
       <div className="flex flex-row flex-wrap gap-1.5 mt-2">
@@ -178,14 +144,6 @@ const TagPickerPanel: React.FC<Props> = ({
           </Typography.Text>
         )}
       </div>
-      {allowCreate && (
-        <>
-          <Divider className="!my-2" />
-          <Typography.Text type="secondary" className="text-xs">
-            {t("tag_create_hint")}
-          </Typography.Text>
-        </>
-      )}
     </div>
   );
 };
