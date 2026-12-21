@@ -157,5 +157,7 @@
   "edit_tags": "crwdns-edit_tags:0crwdne-edit_tags:0",
   "tag_saved": "crwdns-tag_saved:0crwdne-tag_saved:0",
   "tag_system_readonly": "crwdns-tag_system_readonly:0crwdne-tag_system_readonly:0",
-  "clear_filter": "crwdns-clearf:0crwdne-clearf:0"
+  "clear_filter": "crwdns-clearf:0crwdne-clearf:0",
+  "tag_auto_hint": "crwdns-tag_auto_hint:0crwdne-tag_auto_hint:0",
+  "tag_preview_wait": "crwdns-tag_preview_wait:0crwdne-tag_preview_wait:0"
 }

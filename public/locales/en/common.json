@@ -159,5 +159,7 @@
   "edit_tags": "Edit tags",
   "tag_saved": "Tags saved",
   "tag_system_readonly": "auto-detected, read-only",
-  "clear_filter": "Clear filters"
+  "clear_filter": "Clear filters",
+  "tag_auto_hint": "Identified automatically by the system (仙术 / 一塔一物 / 黑盒). No manual input needed.",
+  "tag_preview_wait": "Paste blueprint data to identify automatically"
 }

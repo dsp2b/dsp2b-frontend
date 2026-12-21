@@ -55,6 +55,7 @@ import {
   Upload,
   UploadFile,
   message,
+  theme,
 } from "antd";
 import { DeleteOutlined, PlusOutlined } from "@ant-design/icons";
 import {
@@ -71,13 +72,21 @@ import {
 import { blueprint } from "@prisma/client";
 import { BlueprintItem } from "~/components/BlueprintList";
 import { upload } from "~/utils/utils.client";
-import { detectSystemTags, isValidUserTagName, type TagDef } from "~/utils/blueprint-tag";
-import TagPickerPanel from "~/components/TagPicker";
+import {
+  detectSystemTags,
+  SYSTEM_TAG_KEYS,
+  SYSTEM_TAGS,
+  isValidUserTagName,
+  type TagDef,
+} from "~/utils/blueprint-tag";
+import type { StackInfo } from "~/utils/blueprint-xianshu";
+import { tagPreset } from "~/components/TagPicker";
+import { TagIcon } from "~/components/TagPicker/icons";
 import {
   ensureSystemTagRows,
   recountTagUsage,
   resolveTagDefs,
-  upsertUserTag,
+  findUserTag,
 } from "~/services/tag.server";
 import i18next from "~/i18next.server";
 import { getLocale, useLocale } from "~/utils/i18n";
@@ -218,7 +227,13 @@ export const action: ActionFunction = async ({ request, params }) => {
         if (!isValidUserTagName(name)) {
           return errBadRequest(request, ErrBuleprint.UserTagInvalid);
         }
-        userTagKeys.push(await upsertUserTag(name, user.id));
+        // 只认已有的标签，不新建（发布页已去掉创建入口，这里挡住直接调接口）。
+        // 老数据上已有的用户标签编辑时会原样传回来，照样能找到。
+        const key = await findUserTag(name);
+        if (!key) {
+          return errBadRequest(request, ErrBuleprint.UserTagInvalid);
+        }
+        userTagKeys.push(key);
       }
       const tag = Array.from(new Set([...systemTags, ...userTagKeys]));
       if (respData.data.blueprint.Layout) {
@@ -373,10 +388,32 @@ export default function CreateBlueprint() {
   );
   const [visiblePanel, setVisiblePanel] = useState(false);
   const [visibleTagPanel, setVisibleTagPanel] = useState(false);
+  // 标签预览区的边框/灰字跟 antd 明暗 token 走
+  const { token } = theme.useToken();
   //@ts-ignore
   const [tags, setTags] = useState<RecipePanelItem[]>(blueprint?.tags || []);
-  // 用户文字标签（系统标签服务端自动算，这里只管用户自己加的）
-  const [userTags, setUserTags] = useState<TagDef[]>(
+  // 发布页的标签预览：解析蓝图后在前端跑一遍识别（和服务端同一套 detectSystemTags），
+  // 把命中的系统标签亮出来给作者看。系统标签只由识别决定，作者不能选、也不能自建标签。
+  const [previewTags, setPreviewTags] = useState<TagDef[]>([]);
+  // 解析接口返回、识别要用的那部分（buildings + stack）
+  const [parsed, setParsed] = useState<{
+    buildings: Pick<Building, "item_id" | "count" | "recipe_ids">[];
+    stack: StackInfo | null | undefined;
+  } | null>(null);
+  // 标题/描述改了要重算（仙术关键词看标题）；蓝图文本改了走 parse 成功回调
+  const recomputeTags = (v: Record<string, unknown>) => {
+    if (!parsed) return;
+    const keys = detectSystemTags({
+      title: String(v.title ?? ""),
+      description: v.description as string | undefined,
+      buildings: parsed.buildings,
+      stack: parsed.stack,
+    });
+    setPreviewTags(keys.map((k) => SYSTEM_TAGS[k]));
+  };
+  // 老数据上已有的用户标签（发布页不再提供自建入口，但编辑时要把已有的原样传回，
+  // 否则服务端合并 tag 时会把它们删掉）。系统标签由识别决定，不从这里传。
+  const [userTags] = useState<TagDef[]>(
     (blueprint?.tag_defs || []).filter((d: TagDef) => d.kind !== "system")
   );
   const sensor = useSensor(PointerSensor, {
@@ -435,9 +472,10 @@ export default function CreateBlueprint() {
                 description: blueprint.description,
                 collections: blueprint.collections?.map((val) => val.id),
                 original: blueprint.original == 1,
-              }
-            : undefined
+            }
+          : undefined
         }
+        onValuesChange={(_, all) => recomputeTags(all)}
       >
         <Form.Item
           name="blueprint"
@@ -485,6 +523,19 @@ export default function CreateBlueprint() {
                     if (!description) {
                       formRef.setFieldValue("description", data.blueprint.Desc);
                     }
+                    // 存下识别要用的输入，标题/描述一改就能重算（标题可能刚从 ShortDesc 填进来）
+                    const p = {
+                      buildings: data.buildings,
+                      stack: data.stack,
+                    };
+                    setParsed(p);
+                    const keys = detectSystemTags({
+                      title: title || data.blueprint.ShortDesc || "",
+                      description: description || data.blueprint.Desc,
+                      buildings: p.buildings,
+                      stack: p.stack,
+                    });
+                    setPreviewTags(keys.map((k) => SYSTEM_TAGS[k]));
                     setBuildings(data.buildings);
                     if (!products.length) {
                       setProducts(data.products);
@@ -647,28 +698,48 @@ export default function CreateBlueprint() {
             </div>
           </RecipePanel>
         </Form.Item>
-        {/* 用户文字标签：自由输入创建，同名自动合并；系统标签（仙术 / 一塔一物）由服务端自动识别，不用手填 */}
+        {/* 文字标签：仙术 / 一塔一物 / 黑盒 由系统自动识别，作者不能选、也不能自建标签。
+            解析蓝图后先在前端跑一遍识别把结果亮出来（和服务端同一套逻辑），提交时服务端再算一次落库 */}
         <Form.Item
           label={t("blueprint_tags_text")}
           extra={
-            <div className="flex flex-row justify-end py-1">
-              <Typography.Text type="secondary" className="text-xs">
-                {t("tag_create_hint")}
-              </Typography.Text>
-            </div>
+            <Typography.Text type="secondary" className="text-xs">
+              {t("tag_auto_hint")}
+            </Typography.Text>
           }
         >
-          <TagPickerPanel
-            value={userTags}
-            allowCreate
-            showSystem={false}
-            style={{ width: "100%", padding: "8px 12px", border: "1px solid #d9d9d9", borderRadius: 6 }}
-            onCreate={async (name) => {
-              const key = "u:" + name.normalize("NFKC").toLowerCase().replace(/\s+/g, "");
-              return { key, name, color: "", kind: "user", icon: "tag" as const };
+          <div
+            className="flex flex-row flex-wrap items-center gap-1.5"
+            style={{
+              width: "100%",
+              padding: "8px 12px",
+              border: `1px solid ${token.colorBorder}`,
+              borderRadius: 6,
             }}
-            onChange={setUserTags}
-          />
+          >
+            {SYSTEM_TAG_KEYS.map((k) => {
+              const d = SYSTEM_TAGS[k];
+              const hit = previewTags.some((p) => p.key === k);
+              return hit ? (
+                <Tag key={k} color={tagPreset(d)} className="px-2 py-0.5 !mr-0">
+                  <TagIcon icon={d.icon} /> {t("tag_" + k, { defaultValue: d.name })}
+                </Tag>
+              ) : (
+                <Tag
+                  key={k}
+                  className="px-2 py-0.5 !mr-0"
+                  style={{ color: token.colorTextQuaternary, borderColor: token.colorBorder }}
+                >
+                  <TagIcon icon={d.icon} /> {t("tag_" + k, { defaultValue: d.name })}
+                </Tag>
+              );
+            })}
+            {!parsed && (
+              <Typography.Text type="secondary" className="text-xs">
+                {t("tag_preview_wait")}
+              </Typography.Text>
+            )}
+          </div>
         </Form.Item>
         <Divider />
         <Form.Item

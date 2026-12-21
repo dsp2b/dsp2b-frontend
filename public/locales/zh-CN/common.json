@@ -159,5 +159,7 @@
   "edit_tags": "编辑标签",
   "tag_saved": "标签已保存",
   "tag_system_readonly": "系统自动识别，不可修改",
-  "clear_filter": "清除筛选"
+  "clear_filter": "清除筛选",
+  "tag_auto_hint": "由系统自动识别（仙术 / 一塔一物 / 黑盒），不用手填。",
+  "tag_preview_wait": "粘贴蓝图数据后自动识别"
 }

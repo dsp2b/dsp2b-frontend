@@ -46,7 +46,7 @@ import prisma from "~/db.server";
 import { authenticator } from "~/services/auth.server";
 import { listTagDefs, resolveTagDefs } from "~/services/tag.server";
 import type { TagDef } from "~/utils/blueprint-tag";
-import TagPickerPanel, { tagColor } from "~/components/TagPicker";
+import TagPickerPanel, { tagPreset } from "~/components/TagPicker";
 import { TagIcon } from "~/components/TagPicker/icons";
 import {
   Building,
@@ -398,7 +398,7 @@ export default function Blueprint() {
                 key={d.key}
                 to={{ pathname: uLocale + "/", search: "tag=" + encodeURIComponent(d.key) }}
               >
-                <Tag icon={<TagIcon icon={d.icon} />} color={tagColor(d)} className="!mr-0">
+                <Tag icon={<TagIcon icon={d.icon} />} color={tagPreset(d)} className="!mr-0">
                   {t("tag_" + d.key, { defaultValue: d.name })}
                 </Tag>
               </Link>
@@ -419,16 +419,10 @@ export default function Blueprint() {
               <TagPickerPanel
                 value={tagDefs}
                 systemLocked
-                allowCreate
                 style={{ width: "100%", maxWidth: "none" }}
                 onChange={(next) => {
                   // 增删即保存（去掉确认步骤，和主流标签编辑体验一致）；系统标签 locked 不会出现在变更里
                   saveTags(next.filter((d) => d.kind !== "system"));
-                }}
-                onCreate={async (name) => {
-                  // 面板里「创建」只负责把名字变成一个临时定义塞进 value，真正落库在 saveTags
-                  const key = "u:" + name.normalize("NFKC").toLowerCase().replace(/\s+/g, "");
-                  return { key, name, color: "", kind: "user", icon: "tag" as const };
                 }}
               />
               <div className="flex flex-row justify-end">

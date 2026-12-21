@@ -87,6 +87,19 @@ export const upsertUserTag = async (
   return key;
 };
 
+// 用户输入标签名 → 只找已有的 tag_def，返回 key；不存在返回 null（不创建）。
+// 一之哥定：标签体系先只开系统识别的三个 + 已有的用户标签，不允许用户自建新标签。
+// 所以上传/编辑的入口都走这个，upsertUserTag 只留给回填脚本和后台用。
+export const findUserTag = async (name: string): Promise<string | null> => {
+  const key = userTagKey(name);
+  if (!key) return null;
+  const row = await prisma.tag_def.findUnique({
+    where: { key },
+    select: { key: true },
+  });
+  return row ? key : null;
+};
+
 // 保证系统标签的字典行存在（幂等）
 export const ensureSystemTagRows = async () => {
   for (const row of SYSTEM_TAG_ROWS) {

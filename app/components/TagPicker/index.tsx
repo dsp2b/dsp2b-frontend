@@ -1,13 +1,15 @@
 // 文字标签的选择面板：一列可选标签（带 icon）+ 搜索框 + 可选的「输入新名字创建」。
 //
-// 列表页搜索、上传/编辑页打标签、详情页编辑都用这一个组件。
+// 列表页搜索、详情页编辑都用这一个组件。
 // 受控：value 是已选标签定义数组，onChange 回传新的定义数组。
 // 「allowCreate」开了才显示自由输入创建（搜索场景不建新标签，只有编辑蓝图时才建）。
 // 「systemLocked」开了系统标签只显示已选状态、不可切换（系统标签由识别逻辑决定）。
-// 「showSystem」关掉不列系统标签（上传页用：系统标签由服务端识别，用户不用看到）。
+// 「showSystem」关掉不列系统标签。
+// 颜色分两套：可勾选的 CheckableTag 选中态用实色（tagColor，深浅模式都一样）；
+// 只读 Tag 用 antd 预设色（tagPreset），由 antd 按明暗算法配淡底同色字。
 
 import { useRequest } from "~/utils/api";
-import { Divider, Input, Tag, Typography, message } from "antd";
+import { Divider, Input, Tag, Typography, message, theme } from "antd";
 import { SearchOutlined, PlusOutlined } from "@ant-design/icons";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -27,6 +29,11 @@ export type TagPanelData = {
 // 标签显示颜色：有定义用定义的色，没有的用默认
 export const tagColor = (d: Pick<TagDef, "color" | "kind">) =>
   d.color || (d.kind === "system" ? "#722ed1" : "default");
+
+// 只读 Tag 用的 antd 预设色：系统标签有 preset 就用（antd 按明暗算法配色，深色模式下是淡底同色字，
+// 不会像实色背景那样刺眼）；用户标签没 preset，回退到 color（可能为空 = 默认样式）
+export const tagPreset = (d: Pick<TagDef, "color" | "preset" | "kind">) =>
+  d.preset || d.color || "default";
 
 type Props = {
   value: TagDef[];
@@ -51,6 +58,7 @@ const TagPickerPanel: React.FC<Props> = ({
   style,
 }) => {
   const { t } = useTranslation();
+  const { token } = theme.useToken();
   const [keyword, setKeyword] = useState("");
   const [creating, setCreating] = useState(false);
   // 搜索面板数据走 web-api/blueprint? action=tag_panel（和 recipe_panel 同一个 resource route）。
@@ -142,7 +150,7 @@ const TagPickerPanel: React.FC<Props> = ({
           // 锁定的系统标签：只展示已选状态
           if (systemLocked && d.kind === "system") {
             return (
-              <Tag key={d.key} color={tagColor(d)} className="px-2 py-0.5 !mr-0">
+              <Tag key={d.key} color={tagPreset(d)} className="px-2 py-0.5 !mr-0">
                 <TagIcon icon={d.icon} /> {d.name}
               </Tag>
             );
@@ -156,7 +164,8 @@ const TagPickerPanel: React.FC<Props> = ({
               style={
                 checked
                   ? { background: tagColor(d), color: "#fff", borderColor: tagColor(d) }
-                  : { borderColor: "transparent" }
+                  : // 未选中：边框/文字跟 antd 明暗 token 走，深色模式下有轮廓、不刺眼
+                    { borderColor: token.colorBorder, color: token.colorText }
               }
             >
               <TagIcon icon={d.icon} /> {d.name}

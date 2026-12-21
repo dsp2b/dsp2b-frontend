@@ -14,6 +14,7 @@ import {
   Tag,
   Typography,
   message,
+  theme,
 } from "antd";
 import RecipePanel from "../RecipePanel";
 import { useContext, useRef, useState } from "react";
@@ -24,7 +25,7 @@ import DSPCover, { DSPProduct } from "../DSPCover";
 import { CopyOutlined, DownOutlined, LikeOutlined } from "@ant-design/icons";
 import { Building, Collection, Product } from "~/services/blueprint.server";
 import type { TagDef } from "~/utils/blueprint-tag";
-import { tagColor } from "../TagPicker";
+import { tagColor, tagPreset } from "../TagPicker";
 import { TagIcon } from "../TagPicker/icons";
 import { ResponsePromise, replaceSearchParam, request } from "~/utils/api";
 import { useLocale } from "~/utils/i18n";
@@ -69,6 +70,8 @@ const BlueprintList: React.FC<{
   };
   sortButton?: React.ReactElement[];
 }> = ({ loader, sortButton }) => {
+  // 筛选行标签 chip 的未选中态要用根主题的明暗 token（这段在嵌套的 listConfig 之外）
+  const { token } = theme.useToken();
   const [visibleTagPanel, setVisibleTagPanel] = useState(false);
   const [selectTags, setTags] = useState<tag[]>(loader.tags ? loader.tags : []);
   const [selectTextTags, setSelectTextTags] = useState<TagDef[]>(
@@ -313,7 +316,8 @@ const BlueprintList: React.FC<{
                     style={
                       checked
                         ? { background: tagColor(d), color: "#fff", borderColor: tagColor(d) }
-                        : { borderColor: "#d9d9d9", color: "rgba(0,0,0,.65)" }
+                        : // 未选中：边框/文字跟 antd 明暗 token 走（原来硬编码浅色值，深色模式下黑底黑字）
+                          { borderColor: token.colorBorder, color: token.colorText }
                     }
                   >
                     <TagIcon icon={d.icon} /> {t("tag_" + d.key, { defaultValue: d.name })}
@@ -471,7 +475,7 @@ const BlueprintList: React.FC<{
                           >
                             <Tag
                               icon={<TagIcon icon={d.icon} />}
-                              color={tagColor(d)}
+                              color={tagPreset(d)}
                               className="!mr-0"
                             >
                               {t("tag_" + d.key, { defaultValue: d.name })}

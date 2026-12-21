@@ -7,7 +7,7 @@ import {
   ensureSystemTagRows,
   recountTagUsage,
   resolveTagDefs,
-  upsertUserTag,
+  findUserTag,
 } from "~/services/tag.server";
 import { detectSystemTags, isValidUserTagName } from "~/utils/blueprint-tag";
 import { checkSameOrigin } from "~/utils/csrf.server";
@@ -221,7 +221,12 @@ export async function action({ request, params }: ActionFunctionArgs) {
             if (!isValidUserTagName(name)) {
               return errBadRequest(request, ErrBuleprint.UserTagInvalid);
             }
-            userKeys.push(await upsertUserTag(name, user.id));
+            // 只认已有的标签，不新建（UI 已去掉创建入口，这里挡住直接调接口）
+            const key = await findUserTag(name);
+            if (!key) {
+              return errBadRequest(request, ErrBuleprint.UserTagInvalid);
+            }
+            userKeys.push(key);
           }
           let stack = null;
           try {

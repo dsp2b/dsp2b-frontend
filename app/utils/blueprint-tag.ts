@@ -18,14 +18,8 @@
 //
 //   - 黑盒：结构判据，看 app/utils/blueprint-heihe.ts（原料进、成品出、中间全自产）。
 //     一开始也以为只能靠关键词，一之哥指出「黑盒有特征」后按定义重找：封闭性就是它的定义。
-//     和仙术不同，黑盒作者起不起名不影响结构判断，「原矿化工厂」没叫黑盒也能认出来。
-//
-// 关键词判法要排除否定写法：「无仙术」「非仙术」「不用仙术」「无需仙术」是作者在强调不是仙术。
-//
-//   - 黑盒：只能靠关键词（标题/描述含「黑盒」，排除「非黑盒」；「半黑盒」算，作者自己归为黑盒家族）。
-//     试过结构判据「配方链封闭 ∧ 配方数≥2」（从原料到成品、中间品不外供），对标题含黑盒的
-//     43 张召回只有 21%~62%，而对照组会命中 11%~23%——「原矿化工厂」「落地红糖」「初期超市」
-//     全符合结构但作者没叫黑盒。黑盒是作者的叫法，不是一个结构类别，加结构只会误判。
+//     「原矿化工厂」「初期超市」没叫黑盒但按定义就是，照样命中——作者的叫法不影响结构判断。
+//     线上 26 张标题含「黑盒」的命中 17（漏的按定义本就不算），对照 606 张命中的全是真黑盒。
 
 import type { Building } from "~/services/blueprint.server";
 import { isHeihe as isHeiheStruct } from "./blueprint-heihe.ts";
@@ -38,17 +32,21 @@ export type TagDef = {
   key: string;
   name: string;
   color: string;
+  // antd 预设色名（只有系统标签有）：只读 Tag 用它，由 antd 按明暗算法配色
+  preset?: string;
   kind: "system" | "user";
   icon: TagIcon;
 };
 
 // 系统标签的固定定义。key 不能改（落库值）；name 是 zh-CN 文案，其它语言走 i18n key `tag_<key>`。
 // color 存真色值（不是 antd 预设名）：筛选行的 CheckableTag 是 style 直写背景色，预设名不生效。
+// preset 是 antd 预设色名，只读 Tag 用它——antd 按明暗算法自己调淡底/同色字，深色模式下不再刺眼。
 export const SYSTEM_TAGS: Record<string, TagDef> = {
   xianshu: {
     key: "xianshu",
     name: "仙术",
     color: "#722ed1",
+    preset: "purple",
     kind: "system",
     icon: "xianshu",
   },
@@ -56,6 +54,7 @@ export const SYSTEM_TAGS: Record<string, TagDef> = {
     key: "yita_yiwu",
     name: "一塔一物",
     color: "#2f54eb",
+    preset: "geekblue",
     kind: "system",
     icon: "yita_yiwu",
   },
@@ -63,6 +62,7 @@ export const SYSTEM_TAGS: Record<string, TagDef> = {
     key: "heihe",
     name: "黑盒",
     color: "#fa541c",
+    preset: "volcano",
     kind: "system",
     icon: "heihe",
   },
