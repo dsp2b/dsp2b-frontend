@@ -32,21 +32,16 @@ export type TagDef = {
   key: string;
   name: string;
   color: string;
-  // antd 预设色名（只有系统标签有）：只读 Tag 用它，由 antd 按明暗算法配色
-  preset?: string;
   kind: "system" | "user";
   icon: TagIcon;
 };
 
-// 系统标签的固定定义。key 不能改（落库值）；name 是 zh-CN 文案，其它语言走 i18n key `tag_<key>`。
-// color 存真色值（不是 antd 预设名）：筛选行的 CheckableTag 是 style 直写背景色，预设名不生效。
-// preset 是 antd 预设色名，只读 Tag 用它——antd 按明暗算法自己调淡底/同色字，深色模式下不再刺眼。
+// 系统标签的固定定义。key 不能改（落库值）；name 是 zh-CN 文案；color 用于 tag_def 种子行。
 export const SYSTEM_TAGS: Record<string, TagDef> = {
   xianshu: {
     key: "xianshu",
     name: "仙术",
     color: "#722ed1",
-    preset: "purple",
     kind: "system",
     icon: "xianshu",
   },
@@ -54,7 +49,6 @@ export const SYSTEM_TAGS: Record<string, TagDef> = {
     key: "yita_yiwu",
     name: "一塔一物",
     color: "#2f54eb",
-    preset: "geekblue",
     kind: "system",
     icon: "yita_yiwu",
   },
@@ -62,7 +56,6 @@ export const SYSTEM_TAGS: Record<string, TagDef> = {
     key: "heihe",
     name: "黑盒",
     color: "#fa541c",
-    preset: "volcano",
     kind: "system",
     icon: "heihe",
   },

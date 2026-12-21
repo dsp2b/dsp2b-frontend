@@ -66,7 +66,7 @@ test("app/routes.ts 所有路由文件均存在且不占用 /api 前缀", () => 
     }
   };
   walk(routes);
-  assert.equal(seenFiles.length, 30);
+  assert.equal(seenFiles.length, 29);
 });
 
 test("startOAuthFlow 把 return_to 写入签名 cookie，不放进第三方授权 URL", async () => {

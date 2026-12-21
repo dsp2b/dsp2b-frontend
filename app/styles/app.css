@@ -1,8 +1,7 @@
-@layer theme, base, antd, components, utilities;
 @import "tailwindcss";
 @import "tw-animate-css";
 
-/* 深色由 <html> 或 <body> 上的 .dark 决定（root.tsx 目前放在 body） */
+/* 深色由 <html> 上的 .dark 决定 */
 @custom-variant dark (&:where(.dark, .dark *));
 
 /* 手机断点与画稿一致：821px 起是桌面，控件 36px；以下 44px。
@@ -113,8 +112,6 @@
 }
 
 @layer base {
-	/* 这套基础样式只作用于新组件（data-slot）和 .ui-root 之内。
-	   旧版 antd 页面里不写颜色的 border 用的是文字色，全局改掉会变样。 */
 	[data-slot],
 	[data-slot] *,
 	.ui-root,
@@ -155,16 +152,6 @@
 	}
 }
 
-/* 旧版 antd 还在时，它的全局 a 颜色写在 antd 层里，会把新组件里渲染成 <a> 的链接染成链接色。
-   同一层里用更高的优先级让新页面和新弹层里的链接跟随文字色；要主色时再写 text-primary（utilities 层在后，仍然生效）。 */
-@layer antd {
-	.ui-root.ui-root a,
-	[data-slot][data-slot] a {
-		color: inherit;
-	}
-}
-
-/* /ui 检查页：不显示旧版 antd 的顶栏、公告和页脚，否则量不出组件自身的溢出 */
 /* sonner 把自己的字体写在层外，这里也只能写在层外才盖得住 */
 [data-sonner-toaster] {
 	font-family: var(--font-body);
@@ -173,22 +160,6 @@
 
 .dark [data-sonner-toaster] {
 	color-scheme: dark;
-}
-
-body.ui-check > .ant-alert,
-body.ui-check .ant-layout-header,
-body.ui-check .ant-layout-footer {
-	display: none;
-}
-
-body.ui-check .ant-layout-content {
-	width: 100%;
-	margin: 0;
-	padding: 0;
-}
-
-body.dark {
-	background: #000;
 }
 
 /* 页面有固定底栏时，手机上给页尾和轻提示让出位置（高度含安全区） */
@@ -233,25 +204,4 @@ input[type="search"]:not([role="combobox"])::-webkit-search-cancel-button {
 	color: var(--primary);
 	text-decoration: underline;
 	text-underline-offset: 3px;
-}
-
-.is-dragging {
-	pointer-events: none;
-}
-
-.blueprint-description .ant-descriptions-header {
-	margin-bottom: 4px !important;
-}
-
-.blueprint-description .ant-descriptions-item {
-	padding-bottom: 4px !important;
-}
-
-.ant-upload-list-item-container>div {
-	height: 100%;
-}
-
-.blueprint-list .ant-col {
-	padding-left: 0 !important;
-	padding-right: 0 !important;
 }

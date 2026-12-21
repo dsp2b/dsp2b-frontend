@@ -1,12 +1,5 @@
 import type { collection } from "@prisma/client";
 
-export interface TreeNode {
-  key: string;
-  label: string;
-  value: string;
-  children?: TreeNode[];
-}
-
 export type CollectionTree = collection & {
   children?: CollectionTree[];
 };
@@ -65,54 +58,6 @@ export const buildCollectionTree = (all: collection[]) => {
 
   return tree;
 };
-
-export function expandedTreeKey(
-  tree: CollectionTree[],
-  layer: number
-): string[] {
-  if (typeof localStorage !== "undefined") {
-    const key = localStorage.getItem("expandedTreeKey");
-    if (key) {
-      return JSON.parse(key);
-    }
-  }
-  const keys: string[] = [];
-  tree.forEach((val) => {
-    if (val.children) {
-      keys.push(val.id);
-      if (layer > 1) {
-        keys.push(...expandedTreeKey(val.children, layer - 1));
-      }
-    }
-  });
-  return keys;
-}
-
-export function buildSelectTree(tree: CollectionTree[]) {
-  const treeData: TreeNode[] = [];
-  const dfs = (node: CollectionTree, parent?: TreeNode) => {
-    const data: TreeNode = {
-      key: node.id,
-      label: node.title,
-      value: node.id,
-      children: [],
-    };
-    if (parent) {
-      parent.children!.push(data);
-    } else {
-      treeData.push(data);
-    }
-    if (node.children) {
-      node.children.forEach((val) => {
-        dfs(val, data);
-      });
-    }
-  };
-  tree.forEach((val) => {
-    dfs(val as unknown as CollectionTree);
-  });
-  return treeData;
-}
 
 // 按树的顺序摊平；旧数据可能成环，所以放过一次的节点不再放
 export function flattenTree(tree: CollectionTree[]): FlatCollection[] {

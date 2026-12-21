@@ -119,7 +119,7 @@ test("web-api 路由均为无 default 导出的 Resource Route 且不残留 ?_da
     );
   }
 
-  for (const file of ["app/utils/api.ts", "app/utils/utils.client.ts"]) {
+  for (const file of ["app/utils/api.ts"]) {
     const src = readFileSync(path.resolve(file), "utf8");
     assert.doesNotMatch(src, /\?_data=/, `${file} must not use Remix v2 ?_data=`);
   }

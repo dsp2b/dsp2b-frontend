@@ -3,9 +3,7 @@ import assert from "node:assert/strict";
 import type { collection } from "@prisma/client";
 import {
   buildCollectionTree,
-  buildSelectTree,
   descendantIds,
-  expandedTreeKey,
   flattenTree,
   searchCollections,
   selectableParents,
@@ -152,21 +150,4 @@ test("buildCollectionTree：上级缺失或互相成环的旧数据也全部列�
     self.map((n) => n.id),
     ["me"]
   );
-});
-
-test("buildSelectTree 与 expandedTreeKey 保持旧发布页需要的形状", () => {
-  assert.deepEqual(buildSelectTree(TREE), [
-    {
-      key: "r",
-      label: "全流程蓝图包",
-      value: "r",
-      children: [
-        { key: "a", label: "一塔一物", value: "a", children: [{ key: "a1", label: "建筑", value: "a1", children: [] }] },
-        { key: "b", label: "开局建造", value: "b", children: [] },
-      ],
-    },
-    { key: "s", label: "Starter", value: "s", children: [] },
-  ]);
-  assert.deepEqual(expandedTreeKey(TREE, 1), ["r"]);
-  assert.deepEqual(expandedTreeKey(TREE, 2), ["r", "a"]);
 });

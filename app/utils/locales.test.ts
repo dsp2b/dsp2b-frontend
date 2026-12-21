@@ -85,12 +85,9 @@ test("组件自带的文字都有中英文译文", () => {
     MAINTAINED.map((lng) => [lng, loadNamespace(lng, "ui.json") as Record<string, unknown>])
   );
 
-  const sourceFiles = [
-    ...readdirSync("app/components/ui")
-      .filter((file) => file.endsWith(".tsx"))
-      .map((file) => path.join("app", "components", "ui", file)),
-    path.join("app", "routes", "ui.tsx"),
-  ];
+  const sourceFiles = readdirSync("app/components/ui")
+    .filter((file) => file.endsWith(".tsx"))
+    .map((file) => path.join("app", "components", "ui", file));
   const used = new Set(sourceFiles.flatMap(translationKeys));
   // 组件库里写死的提示文字，缺一个键就会在页面上直接显示键名
   for (const key of ["close", "previous", "next", "loading"]) {
@@ -109,12 +106,9 @@ test("组件自带的文字都有中英文译文", () => {
 });
 
 test("ui 命名空间只放用得到的键，译文都是去掉首尾空格的非空字符串", () => {
-  const sourceFiles = [
-    ...readdirSync("app/components/ui")
-      .filter((file) => file.endsWith(".tsx"))
-      .map((file) => path.join("app", "components", "ui", file)),
-    path.join("app", "routes", "ui.tsx"),
-  ];
+  const sourceFiles = readdirSync("app/components/ui")
+    .filter((file) => file.endsWith(".tsx"))
+    .map((file) => path.join("app", "components", "ui", file));
   const used = new Set(sourceFiles.flatMap(translationKeys));
   for (const lng of MAINTAINED) {
     const dictionary = loadNamespace(lng, "ui.json") as Record<string, unknown>;

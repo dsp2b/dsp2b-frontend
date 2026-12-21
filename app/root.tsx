@@ -13,10 +13,6 @@ import {
   useRouteError,
   useRouteLoaderData,
 } from "react-router";
-import zhCN from "antd/locale/zh_CN";
-import enUS from "antd/locale/en_US";
-import { StyleProvider } from "@ant-design/cssinjs";
-import { ConfigProvider } from "antd";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import dayjs from "dayjs";
@@ -29,7 +25,6 @@ import i18next from "./i18next.server";
 import { UserContext } from "./context-manager";
 import { parseCookie } from "./utils/cookie";
 import { authenticator } from "./services/auth.server";
-import { appTheme } from "./utils/antd-theme";
 import prisma from "./db.server";
 import { UserAuth } from "./services/user.server.ts";
 import { ossFileUrl } from "./utils/utils.server";
@@ -64,8 +59,6 @@ function applyThemeClasses(resolved: ResolvedTheme) {
   const isDark = resolved === "dark";
   document.documentElement.classList.toggle(THEME_CLASS, isDark);
   document.documentElement.style.colorScheme = resolved;
-  // 旧版 antd 页面仍在时保留 body.dark
-  document.body.classList.toggle(THEME_CLASS, isDark);
 }
 
 export const links: LinksFunction = () => [
@@ -244,10 +237,7 @@ export default function App() {
           }}
         />
       </head>
-      <body
-        className={resolvedTheme === "dark" ? THEME_CLASS : undefined}
-        suppressHydrationWarning
-      >
+      <body>
         <UserContext.Provider
           value={{
             darkMode: resolvedTheme,
@@ -265,16 +255,7 @@ export default function App() {
             onLocaleChange={handleLocaleChange}
             onLogout={() => setUser(undefined)}
           >
-            {/* StyleProvider 要在 ConfigProvider 外层：
-                旧版 antd 页面仍在时保留在外层，避免样式闪烁；所有新组件走 ~/components/ui。 */}
-            <StyleProvider layer>
-              <ConfigProvider
-                locale={locale === "zh-CN" ? zhCN : enUS}
-                theme={appTheme(resolvedTheme === "dark")}
-              >
-                <Outlet />
-              </ConfigProvider>
-            </StyleProvider>
+            <Outlet />
           </MainLayout>
         </UserContext.Provider>
         <ScrollRestoration />
@@ -339,10 +320,7 @@ export function ErrorBoundary() {
         <title>DSP2B</title>
         <Links />
       </head>
-      <body
-        className={resolvedTheme === "dark" ? THEME_CLASS : undefined}
-        suppressHydrationWarning
-      >
+      <body>
         <UserContext.Provider
           value={{
             darkMode: resolvedTheme,
