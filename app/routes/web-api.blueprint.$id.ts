@@ -2,14 +2,13 @@ import type { ActionFunctionArgs, LoaderFunctionArgs } from "react-router";
 import { ErrBuleprint, ErrCollection, ErrUser } from "~/code/user";
 import prisma from "~/db.server";
 import { authenticator } from "~/services/auth.server";
-import { deleteBlueprint, postLike, blueprintBuildings } from "~/services/blueprint.server";
+import { deleteBlueprint, postLike } from "~/services/blueprint.server";
+import { isValidBlueprintId } from "~/utils/cors";
 import {
-  ensureSystemTagRows,
-  recountTagUsage,
-  resolveTagDefs,
-  findUserTag,
-} from "~/services/tag.server";
-import { detectSystemTags, isValidUserTagName } from "~/utils/blueprint-tag";
+  buildCollectionTree,
+  flattenTree,
+  searchCollections,
+} from "~/utils/collection-tree";
 import { checkSameOrigin } from "~/utils/csrf.server";
 import {
   errBadRequest,
@@ -21,9 +20,77 @@ import { jsonData, notifyCollectionUpdate } from "~/utils/utils.server";
 import i18next from "~/i18next.server";
 import { validateReplaceBody } from "~/utils/replace";
 
+const MAX_BLUEPRINTS_PER_COLLECTION = 100;
+
+class CollectionFullError extends Error {}
+
+/**
+ * 一次保存全部勾选变化；任何一个蓝图集超过上限就全部不生效并返回 false。
+ * 库里没有唯一索引，所以先占住蓝图集这条记录：同时收藏到同一个蓝图集的请求会写冲突（P2034）并重跑，
+ * 不会插入重复行，也不会一起越过上限。
+ */
+async function saveCollect(
+  blueprintId: string,
+  addIds: string[],
+  removeIds: string[]
+): Promise<boolean> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await prisma.$transaction(async (tx) => {
+        for (const cid of addIds) {
+          // 先改成别的值再改回去：写入相同的值不算修改，占不住这条记录
+          const { updatetime } = await tx.collection.findUniqueOrThrow({
+            where: { id: cid },
+            select: { updatetime: true },
+          });
+          for (const value of [new Date(0), updatetime]) {
+            await tx.collection.update({
+              where: { id: cid },
+              data: { updatetime: value },
+              select: { id: true },
+            });
+          }
+          const existing = await tx.blueprint_collection.findFirst({
+            where: { blueprint_id: blueprintId, collection_id: cid },
+            select: { id: true },
+          });
+          if (existing) continue;
+          const count = await tx.blueprint_collection.count({
+            where: { collection_id: cid },
+          });
+          if (count >= MAX_BLUEPRINTS_PER_COLLECTION) {
+            throw new CollectionFullError();
+          }
+          await tx.blueprint_collection.create({
+            data: { blueprint_id: blueprintId, collection_id: cid },
+          });
+        }
+        if (removeIds.length > 0) {
+          await tx.blueprint_collection.deleteMany({
+            where: {
+              blueprint_id: blueprintId,
+              collection_id: { in: removeIds },
+            },
+          });
+        }
+      });
+      return true;
+    } catch (err) {
+      if (err instanceof CollectionFullError) return false;
+      if ((err as { code?: unknown } | null)?.code !== "P2034" || attempt >= 10) {
+        throw err;
+      }
+      // 加随机量错开，否则几个请求会一起重跑、一起再冲突
+      await new Promise((resolve) =>
+        setTimeout(resolve, attempt * 20 * (0.5 + Math.random()))
+      );
+    }
+  }
+}
+
 export async function loader({ request, params }: LoaderFunctionArgs) {
   const id = params["id"];
-  if (!id) {
+  if (!isValidBlueprintId(id)) {
     return errNotFound(request, ErrBuleprint.NotFound);
   }
   const url = new URL(request.url);
@@ -31,6 +98,10 @@ export async function loader({ request, params }: LoaderFunctionArgs) {
 
   const blueprint = await prisma.blueprint.findUnique({
     where: { id },
+    select: {
+      id: true,
+      blueprint: act === "copy",
+    },
   });
   if (!blueprint) {
     return errNotFound(request, ErrBuleprint.NotFound);
@@ -42,26 +113,32 @@ export async function loader({ request, params }: LoaderFunctionArgs) {
       return errBadRequest(request, ErrUser.UserNotLogin);
     }
     const keyword = url.searchParams.get("keyword") || "";
-    const collection = await prisma.collection.findMany({
-      where: {
-        user_id: user.id,
-        title: {
-          contains: keyword,
+    const [allCollections, links] = await Promise.all([
+      prisma.collection.findMany({
+        where: { user_id: user.id },
+        orderBy: { createtime: "desc" },
+      }),
+      prisma.blueprint_collection.findMany({
+        where: {
+          blueprint_id: blueprint.id,
+          collection: { user_id: user.id },
         },
-      },
-      include: {
-        blueprint_collection: {
-          where: {
-            blueprint_id: blueprint.id,
-          },
-          orderBy: {
-            createtime: "asc",
-          },
-        },
-      },
-      take: 10,
+        select: { collection_id: true },
+      }),
+    ]);
+
+    const checkedSet = new Set(links.map((l) => l.collection_id));
+    const flat = flattenTree(buildCollectionTree(allCollections));
+    const filtered = keyword ? searchCollections(flat, keyword) : flat;
+
+    return json({
+      collection: filtered.map((item) => ({
+        id: item.id,
+        title: item.title,
+        path: item.path,
+        checked: checkedSet.has(item.id),
+      })),
     });
-    return json({ collection });
   }
 
   if (act === "copy") {
@@ -73,7 +150,8 @@ export async function loader({ request, params }: LoaderFunctionArgs) {
         },
       },
     });
-    return json({ blueprint });
+    // 兼容已打开的旧页面（读取 data.blueprint.blueprint），但仅返回蓝图代码
+    return json({ blueprint: { blueprint: blueprint.blueprint } });
   }
 
   return errBadRequest(request, -1);
@@ -85,7 +163,7 @@ export async function action({ request, params }: ActionFunctionArgs) {
     return csrfError;
   }
   const id = params["id"];
-  if (!id) {
+  if (!isValidBlueprintId(id)) {
     return errNotFound(request, ErrBuleprint.NotFound);
   }
 
@@ -111,9 +189,11 @@ export async function action({ request, params }: ActionFunctionArgs) {
     if (request.method === "POST") {
       const data = await jsonData<{
         action: string;
-        like: boolean;
-        checked: "add" | "remove";
-        collection_id: string;
+        like?: boolean;
+        checked?: "add" | "remove";
+        collection_id?: string;
+        add?: string[];
+        remove?: string[];
       }>(request);
       const blueprint = await prisma.blueprint.findUnique({
         where: { id },
@@ -194,43 +274,66 @@ export async function action({ request, params }: ActionFunctionArgs) {
           });
         }
         case "like":
-          return postLike(request, blueprint, data.like);
+          return postLike(request, blueprint, Boolean(data.like));
         case "collect": {
           const user = await authenticator.isAuthenticated(request);
           if (!user) {
             return errBadRequest(request, ErrUser.UserNotLogin);
           }
-          const collection = await prisma.collection.findUnique({
-            where: { id: data.collection_id },
-          });
-          if (!collection || collection.user_id != user.id) {
+
+          // 支持批量保存（add / remove 数组）以及单个切换（collection_id + checked）
+          const addIds = new Set<string>();
+          const removeIds = new Set<string>();
+          if (Array.isArray(data.add) || Array.isArray(data.remove)) {
+            for (const cid of data.add ?? []) {
+              if (typeof cid === "string") addIds.add(cid);
+            }
+            for (const cid of data.remove ?? []) {
+              if (typeof cid === "string") removeIds.add(cid);
+            }
+          } else if (data.collection_id) {
+            if (data.checked === "add") {
+              addIds.add(data.collection_id);
+            } else if (data.checked === "remove") {
+              removeIds.add(data.collection_id);
+            } else {
+              return errBadRequest(request, -1);
+            }
+          } else {
             return errBadRequest(request, ErrCollection.NotFound);
           }
-          const count = await prisma.blueprint_collection.count({
-            where: { collection_id: data.collection_id },
+
+          const allTargetIds = Array.from(new Set([...addIds, ...removeIds]));
+          if (allTargetIds.length === 0) {
+            return success();
+          }
+          if (allTargetIds.some((cid) => !isValidBlueprintId(cid))) {
+            return errBadRequest(request, ErrCollection.NotFound);
+          }
+
+          const ownedCollections = await prisma.collection.findMany({
+            where: {
+              id: { in: allTargetIds },
+              user_id: user.id,
+            },
+            select: { id: true },
           });
-          if (count > 100) {
+          if (ownedCollections.length !== allTargetIds.length) {
+            return errBadRequest(request, ErrCollection.NotFound);
+          }
+
+          const saved = await saveCollect(
+            blueprint.id,
+            Array.from(addIds),
+            Array.from(removeIds)
+          );
+          if (!saved) {
             return errBadRequest(request, ErrBuleprint.CollectionCountLimit);
           }
-          switch (data.checked) {
-            case "add":
-              await prisma.blueprint_collection.create({
-                data: {
-                  blueprint_id: blueprint.id,
-                  collection_id: data.collection_id,
-                },
-              });
-              break;
-            case "remove":
-              await prisma.blueprint_collection.deleteMany({
-                where: {
-                  blueprint_id: blueprint.id,
-                  collection_id: data.collection_id,
-                },
-              });
-              break;
+
+          for (const cid of allTargetIds) {
+            notifyCollectionUpdate(cid, blueprint.id);
           }
-          notifyCollectionUpdate(data.collection_id, blueprint.id);
           return success();
         }
         case "copy":
@@ -243,58 +346,6 @@ export async function action({ request, params }: ActionFunctionArgs) {
             },
           });
           return success();
-        // 作者本人修改蓝图的文字标签。只接受用户标签的名字列表；系统标签
-        //（仙术 / 一塔一物）不接受前端传值，服务端按蓝图数据重新算，防止伪造。
-        case "tag": {
-          const user = await authenticator.isAuthenticated(request);
-          if (!user) {
-            return errBadRequest(request, ErrUser.UserNotLogin);
-          }
-          if (blueprint.user_id != user.id) {
-            return errNotFound(request, ErrBuleprint.NotFound);
-          }
-          const data2 = data as unknown as { tags?: string[] };
-          const names = Array.from(
-            new Set((data2.tags || []).map((s) => (s || "").trim()).filter(Boolean))
-          );
-          if (names.length > 10) {
-            return errBadRequest(request, ErrBuleprint.UserTagTooMany);
-          }
-          await ensureSystemTagRows();
-          const userKeys: string[] = [];
-          for (const name of names) {
-            if (!isValidUserTagName(name)) {
-              return errBadRequest(request, ErrBuleprint.UserTagInvalid);
-            }
-            // 只认已有的标签，不新建（UI 已去掉创建入口，这里挡住直接调接口）
-            const key = await findUserTag(name);
-            if (!key) {
-              return errBadRequest(request, ErrBuleprint.UserTagInvalid);
-            }
-            userKeys.push(key);
-          }
-          let stack = null;
-          try {
-            stack = blueprint.stack ? JSON.parse(blueprint.stack) : null;
-          } catch {
-            stack = null;
-          }
-          const system = detectSystemTags({
-            title: blueprint.title,
-            description: blueprint.description,
-            buildings: blueprintBuildings(blueprint.buildings),
-            stack,
-          });
-          const next = [...system, ...userKeys];
-          const old = blueprint.tag ?? [];
-          await prisma.blueprint.update({
-            where: { id: blueprint.id },
-            data: { tag: next },
-          });
-          await recountTagUsage([...old, ...next]);
-          // 前端 useRequest.success() 取的是响应体的 data 字段，要包一层
-          return json({ code: 0, data: { tag_defs: await resolveTagDefs(next) } });
-        }
       }
     }
 

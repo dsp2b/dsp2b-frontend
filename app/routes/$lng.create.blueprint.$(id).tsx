@@ -588,7 +588,7 @@ export default function CreateBlueprintPage() {
       : null;
 
   return (
-    <div className="mx-auto w-full min-w-0 max-w-6xl pb-24 md:pb-8">
+    <div className="mx-auto w-full min-w-0 max-w-6xl pb-8">
       <div className="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_20rem] lg:items-start">
         <div className="flex min-w-0 flex-col gap-6">
           <h1 className="text-2xl font-semibold tracking-tight text-foreground">
@@ -879,7 +879,10 @@ export default function CreateBlueprintPage() {
             )}
 
             {/* 桌面留在表单底部；手机固定在屏幕底边 */}
-            <div className="fixed inset-x-0 bottom-0 z-30 flex items-center gap-3 border-t border-border bg-background/95 px-4 py-3 backdrop-blur-sm md:static md:border-0 md:bg-transparent md:px-0 md:py-0 md:backdrop-blur-none">
+            <div
+              data-bottom-bar
+              className="fixed inset-x-0 bottom-0 z-30 flex items-center gap-3 border-t border-border bg-background/95 px-4 py-3 backdrop-blur-sm md:static md:border-0 md:bg-transparent md:px-0 md:py-0 md:backdrop-blur-none"
+            >
               <Button
                 type="submit"
                 size="lg"

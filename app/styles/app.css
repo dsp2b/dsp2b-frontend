@@ -191,6 +191,32 @@ body.dark {
 	background: #000;
 }
 
+/* 页面有固定底栏时，手机上给页尾和轻提示让出位置（高度含安全区） */
+@media (max-width: 820.98px) {
+	body:has([data-bottom-bar]) [data-slot="site-footer"] {
+		padding-bottom: calc(4.5rem + env(safe-area-inset-bottom));
+	}
+
+	body:has([data-bottom-bar]) [data-sonner-toaster] {
+		--mobile-offset-bottom: calc(5.5rem + env(safe-area-inset-bottom)) !important;
+	}
+}
+
+/* Markdown 正文：重置样式去掉了列表符号和链接颜色，在这里补回 */
+.viewer.markdown-body ul {
+	list-style: disc;
+}
+
+.viewer.markdown-body ol {
+	list-style: decimal;
+}
+
+.viewer.markdown-body a {
+	color: var(--primary);
+	text-decoration: underline;
+	text-underline-offset: 3px;
+}
+
 .is-dragging {
 	pointer-events: none;
 }
