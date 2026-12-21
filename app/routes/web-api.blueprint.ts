@@ -6,6 +6,7 @@ import { ensureSystemTagRows, listTagDefs } from "~/services/tag.server";
 import { checkSameOrigin } from "~/utils/csrf.server";
 import { detectBlueprint, type ParsedBlueprintInput } from "~/utils/detect";
 import { errBadRequest, errInternalServer } from "~/utils/errcode";
+import { hashBlueprintCode } from "~/utils/cover-queue";
 import { listWhere, parseListQuery } from "~/utils/list-query";
 import { jsonData } from "~/utils/utils.server";
 import { json } from "~/utils/httputils";
@@ -101,6 +102,8 @@ export async function action({ request }: ActionFunctionArgs) {
             data: {
               ...parsed,
               detected,
+              // 保存时带回，表明作者看到的是这段代码的识别结果
+              code_hash: hashBlueprintCode(data.blueprint),
             },
           },
           { status: resp.status }
