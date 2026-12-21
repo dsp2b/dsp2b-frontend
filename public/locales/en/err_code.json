@@ -30,5 +30,7 @@
   "3003": "Parent collection does not exist",
   "3004": "Blueprint set exists in closed ring",
   "3005": "Set name already exists",
-  "3006": "蓝图集不存在"
+  "3006": "蓝图集不存在",
+  "2009": "At most 10 tags",
+  "2010": "Invalid tag name (1-20 characters)"
 }

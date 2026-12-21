@@ -1,8 +1,10 @@
 import type { ActionFunctionArgs, LoaderFunctionArgs } from "react-router";
 import { parseBlueprint } from "~/services/blueprint.server";
+import { ensureSystemTagRows, listTagDefs } from "~/services/tag.server";
 import { checkSameOrigin } from "~/utils/csrf.server";
 import { errBadRequest, errInternalServer } from "~/utils/errcode";
 import { jsonData } from "~/utils/utils.server";
+import { json } from "~/utils/httputils";
 
 async function fetchRecipePanel() {
   return fetch(process.env.RPC_URL! + "/blueprint/recipe_panel", {
@@ -17,6 +19,11 @@ export async function loader({ request }: LoaderFunctionArgs) {
   const url = new URL(request.url);
   if (url.searchParams.get("action") === "recipe_panel") {
     return fetchRecipePanel();
+  }
+  // 文字标签面板：系统标签 + 热门用户标签。顺手保证系统标签的字典行存在（幂等）
+  if (url.searchParams.get("action") === "tag_panel") {
+    await ensureSystemTagRows();
+    return json({ code: 0, data: await listTagDefs() });
   }
   return errBadRequest(request, -1);
 }

@@ -1,0 +1,142 @@
+// 文字标签（tag）：系统标签自动识别 + 用户自建标签，定义存在 tag_def 表。
+//
+// 系统标签的判据来自对站上全量 2462 张蓝图的实测（Go 解析器全量解析，对比仙术组 40 张 vs
+// 对照组 2422 张所有建筑类型的所有参数位）：
+//
+//   - 一塔一物：结构判据可靠。恰好 1 个物流站/星际站 + 除站以外还有建筑。对照组里
+//     「只有一个站」的全是纯物流塔，一分开就干净。
+//   - 仙术：关键词 ∪ 堆叠。
+//     · 堆叠是真正的结构特征（一之哥指出「仙术可以叠起来」后反编译游戏代码确认）：
+//       正常放置一个位置只能一个建筑，只有研究站/储物仓/储液罐/分流器有「垂直建造」
+//       科技允许串联（上限 15/8）。蓝图里不可叠的建筑叠 ≥2 层、或传送带同位置同朝向
+//       叠 ≥3 层，就是仙术。规则细节见 blueprint-xianshu.ts。
+//     · 关键词兜底：矿机/储氢塔/弹射器这类仙术不靠堆叠（改存档参数），结构抓不到，
+//       只能看标题/描述有没有「仙术」。排除「无仙术」等否定写法。
+//     线上 2462 张实测：堆叠判据命中 227，其中 79% 标题不含「仙术」——全是靠结构多抓出来的。
+//
+// 关键词判法要排除否定写法：「无仙术」「非仙术」「不用仙术」「无需仙术」是作者在强调不是仙术。
+//
+//   - 黑盒：结构判据，看 app/utils/blueprint-heihe.ts（原料进、成品出、中间全自产）。
+//     一开始也以为只能靠关键词，一之哥指出「黑盒有特征」后按定义重找：封闭性就是它的定义。
+//     和仙术不同，黑盒作者起不起名不影响结构判断，「原矿化工厂」没叫黑盒也能认出来。
+//
+// 关键词判法要排除否定写法：「无仙术」「非仙术」「不用仙术」「无需仙术」是作者在强调不是仙术。
+//
+//   - 黑盒：只能靠关键词（标题/描述含「黑盒」，排除「非黑盒」；「半黑盒」算，作者自己归为黑盒家族）。
+//     试过结构判据「配方链封闭 ∧ 配方数≥2」（从原料到成品、中间品不外供），对标题含黑盒的
+//     43 张召回只有 21%~62%，而对照组会命中 11%~23%——「原矿化工厂」「落地红糖」「初期超市」
+//     全符合结构但作者没叫黑盒。黑盒是作者的叫法，不是一个结构类别，加结构只会误判。
+
+import type { Building } from "~/services/blueprint.server";
+import { isHeihe as isHeiheStruct } from "./blueprint-heihe.ts";
+import { isXianshuByStack, type StackInfo } from "./blueprint-xianshu.ts";
+
+// icon 是图形标识（不是 emoji），前端按这个选 SVG；落库不存 icon，由 kind/key 推导
+export type TagIcon = "xianshu" | "yita_yiwu" | "heihe" | "tag";
+
+export type TagDef = {
+  key: string;
+  name: string;
+  color: string;
+  kind: "system" | "user";
+  icon: TagIcon;
+};
+
+// 系统标签的固定定义。key 不能改（落库值）；name 是 zh-CN 文案，其它语言走 i18n key `tag_<key>`。
+// color 存真色值（不是 antd 预设名）：筛选行的 CheckableTag 是 style 直写背景色，预设名不生效。
+export const SYSTEM_TAGS: Record<string, TagDef> = {
+  xianshu: {
+    key: "xianshu",
+    name: "仙术",
+    color: "#722ed1",
+    kind: "system",
+    icon: "xianshu",
+  },
+  yita_yiwu: {
+    key: "yita_yiwu",
+    name: "一塔一物",
+    color: "#2f54eb",
+    kind: "system",
+    icon: "yita_yiwu",
+  },
+  heihe: {
+    key: "heihe",
+    name: "黑盒",
+    color: "#fa541c",
+    kind: "system",
+    icon: "heihe",
+  },
+};
+
+export const SYSTEM_TAG_KEYS = Object.keys(SYSTEM_TAGS);
+
+// 物流运输站 / 星际物流运输站
+const STATION_IDS = new Set([2103, 2104]);
+// 地基（纯装饰，不算生产建筑）
+const FOUNDATION_ID = 1131;
+
+export type SystemTagInput = {
+  buildings: Pick<Building, "item_id" | "count" | "recipe_ids">[];
+  title: string;
+  description?: string | null;
+  // 解析接口算的堆叠特征（可缺省：老数据没存）
+  stack?: StackInfo | null;
+};
+
+const XIANSHU_RE = /仙术/;
+const XIANSHU_NEG_RE = /(无|非|不|没有|不用|不含|无需)\s*仙术/;
+
+
+// 仙术 = 关键词 ∪ 堆叠
+export const isXianshu = (input: Pick<SystemTagInput, "title" | "description" | "stack">) => {
+  const text = `${input.title || ""}\n${input.description || ""}`;
+  if (XIANSHU_RE.test(text) && !XIANSHU_NEG_RE.test(text)) return true;
+  return isXianshuByStack(input.stack);
+};
+
+// 黑盒：原料进、成品出、中间全自产（结构判据，不看标题）。实现见 blueprint-heihe.ts
+export const isHeihe = (input: Pick<SystemTagInput, "buildings">) =>
+  isHeiheStruct({ buildings: input.buildings });
+
+// 一塔一物：恰好一个站，且除站以外还有别的建筑。
+// 注意 buildings 是解析接口的聚合格式（每种建筑一条，带 count），数个数要累加 count。
+export const isYitaYiwu = (input: Pick<SystemTagInput, "buildings">) => {
+  let stationCount = 0;
+  let hasOther = false;
+  for (const b of input.buildings) {
+    if (STATION_IDS.has(b.item_id)) {
+      stationCount += b.count;
+    } else if (b.item_id !== FOUNDATION_ID) {
+      hasOther = true;
+    }
+  }
+  return stationCount === 1 && hasOther;
+};
+
+// 推断一张蓝图的全部系统标签 key，按固定顺序返回
+export const detectSystemTags = (input: SystemTagInput): string[] => {
+  const set = new Set<string>();
+  if (isXianshu(input)) set.add("xianshu");
+  if (isYitaYiwu(input)) set.add("yita_yiwu");
+  if (isHeihe(input)) set.add("heihe");
+  return SYSTEM_TAG_KEYS.filter((k) => set.has(k));
+};
+
+// 用户标签 key：按名字规范化生成（小写、去空白、NFKC），同名同 key 实现重名合并。
+// 加 u: 前缀和系统标签隔开，防止用户建一个叫 "xianshu" 的标签撞上系统标签。
+export const userTagKey = (name: string) => {
+  const norm = (name || "")
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/\s+/g, "")
+    .trim();
+  return norm ? "u:" + norm : "";
+};
+
+// 用户输入的标签名合法性：1~20 个字符（按 Unicode 码点数），不能全是空白
+export const USER_TAG_NAME_MAX = 20;
+export const isValidUserTagName = (name: string) => {
+  const n = (name || "").trim();
+  const len = Array.from(n).length;
+  return len >= 1 && len <= USER_TAG_NAME_MAX;
+};

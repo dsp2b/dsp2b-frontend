@@ -13,6 +13,7 @@
     "test": "node --test app/utils/*.test.ts",
     "migrate": "prisma db push",
     "generate": "prisma generate",
+    "backfill:tag": "node scripts/backfill-blueprint-tag.ts",
     "crowdin": "crowdin"
   },
   "dependencies": {

@@ -2,7 +2,14 @@ import type { ActionFunctionArgs, LoaderFunctionArgs } from "react-router";
 import { ErrBuleprint, ErrCollection, ErrUser } from "~/code/user";
 import prisma from "~/db.server";
 import { authenticator } from "~/services/auth.server";
-import { deleteBlueprint, postLike } from "~/services/blueprint.server";
+import { deleteBlueprint, postLike, blueprintBuildings } from "~/services/blueprint.server";
+import {
+  ensureSystemTagRows,
+  recountTagUsage,
+  resolveTagDefs,
+  upsertUserTag,
+} from "~/services/tag.server";
+import { detectSystemTags, isValidUserTagName } from "~/utils/blueprint-tag";
 import { checkSameOrigin } from "~/utils/csrf.server";
 import {
   errBadRequest,
@@ -191,6 +198,53 @@ export async function action({ request, params }: ActionFunctionArgs) {
             },
           });
           return success();
+        // 作者本人修改蓝图的文字标签。只接受用户标签的名字列表；系统标签
+        //（仙术 / 一塔一物）不接受前端传值，服务端按蓝图数据重新算，防止伪造。
+        case "tag": {
+          const user = await authenticator.isAuthenticated(request);
+          if (!user) {
+            return errBadRequest(request, ErrUser.UserNotLogin);
+          }
+          if (blueprint.user_id != user.id) {
+            return errNotFound(request, ErrBuleprint.NotFound);
+          }
+          const data2 = data as unknown as { tags?: string[] };
+          const names = Array.from(
+            new Set((data2.tags || []).map((s) => (s || "").trim()).filter(Boolean))
+          );
+          if (names.length > 10) {
+            return errBadRequest(request, ErrBuleprint.UserTagTooMany);
+          }
+          await ensureSystemTagRows();
+          const userKeys: string[] = [];
+          for (const name of names) {
+            if (!isValidUserTagName(name)) {
+              return errBadRequest(request, ErrBuleprint.UserTagInvalid);
+            }
+            userKeys.push(await upsertUserTag(name, user.id));
+          }
+          let stack = null;
+          try {
+            stack = blueprint.stack ? JSON.parse(blueprint.stack) : null;
+          } catch {
+            stack = null;
+          }
+          const system = detectSystemTags({
+            title: blueprint.title,
+            description: blueprint.description,
+            buildings: blueprintBuildings(blueprint.buildings),
+            stack,
+          });
+          const next = [...system, ...userKeys];
+          const old = blueprint.tag ?? [];
+          await prisma.blueprint.update({
+            where: { id: blueprint.id },
+            data: { tag: next },
+          });
+          await recountTagUsage([...old, ...next]);
+          // 前端 useRequest.success() 取的是响应体的 data 字段，要包一层
+          return json({ code: 0, data: { tag_defs: await resolveTagDefs(next) } });
+        }
       }
     }
 

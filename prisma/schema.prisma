@@ -82,10 +82,17 @@ model blueprint {
   title                String
   description          String?
   tags_id              Int[]
+  // 文字标签（存标签 key，定义见 tag_def 表）：系统标签（仙术 / 一塔一物，自动识别）
+  // + 用户自建标签。和 tags_id 分开：tags_id 是产物物品 ID（图标来自 itemProtoSet），
+  // 文字标签不是物品。一张蓝图可同时多个标签，仙术也可以同时是一塔一物。
+  tag                  String[]              @default([])
   pic_list             String[]
   blueprint            String
   game_version         String
   buildings            String
+  // 堆叠特征（解析接口算的，JSON）：同位置同建筑的最大层数、传送带同位置同朝向层数。
+  // 仙术识别用，老数据没有这个字段。
+  stack                String?
   icons                String?
   copy_count           Int                    @default(0)
   original             Int                    @default(2)
@@ -103,6 +110,24 @@ model blueprint {
   @@index([updatetime])
   @@index([copy_count])
   @@index([tags_id])
+  @@index([tag])
+}
+
+// 文字标签字典。key 是落库标识（blueprint.tag 里存的），name 是显示文案。
+// kind=system：系统标签，由识别逻辑自动打，用户不能改名/删除（仙术、一塔一物）
+// kind=user  ：用户在上传/编辑时输入创建，重名自动合并到已有 key
+model tag_def {
+  id          String   @id @default(auto()) @map("_id") @db.ObjectId
+  key         String   @unique
+  name        String
+  color       String   @default("")
+  kind        String   @default("user")
+  created_by  String?  @db.ObjectId
+  usage_count Int      @default(0)
+  createtime  DateTime @default(now()) @db.Timestamp
+
+  @@index([kind])
+  @@index([usage_count])
 }
 
 model blueprint_product {

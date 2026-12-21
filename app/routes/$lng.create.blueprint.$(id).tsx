@@ -51,6 +51,7 @@ import {
   Select,
   Tag,
   TreeSelect,
+  Typography,
   Upload,
   UploadFile,
   message,
@@ -70,6 +71,14 @@ import {
 import { blueprint } from "@prisma/client";
 import { BlueprintItem } from "~/components/BlueprintList";
 import { upload } from "~/utils/utils.client";
+import { detectSystemTags, isValidUserTagName, type TagDef } from "~/utils/blueprint-tag";
+import TagPickerPanel from "~/components/TagPicker";
+import {
+  ensureSystemTagRows,
+  recountTagUsage,
+  resolveTagDefs,
+  upsertUserTag,
+} from "~/services/tag.server";
 import i18next from "~/i18next.server";
 import { getLocale, useLocale } from "~/utils/i18n";
 import { json } from "~/utils/httputils";
@@ -93,6 +102,7 @@ export const loader: LoaderFunction = async ({ request, params }) => {
     }
     const svc = new BlueprintSvc(blueprint);
     blueprint.tags = blueprintTags(blueprint.tags_id);
+    blueprint.tag_defs = await resolveTagDefs(blueprint.tag ?? []);
     blueprint.src_pic_list = blueprint.pic_list;
     blueprint.pic_list = blueprintPicList(blueprint.pic_list);
     (blueprint as { buildings: unknown }).buildings = blueprintBuildings(
@@ -151,6 +161,8 @@ export const action: ActionFunction = async ({ request, params }) => {
         pic_list?: string[];
         original?: boolean;
         tags?: Array<{ item_id: number }>;
+        // 用户自建文字标签（名字数组），服务端按名字找/建 tag_def
+        user_tags?: string[];
         products?: Product[];
         collections?: string[];
       };
@@ -183,6 +195,32 @@ export const action: ActionFunction = async ({ request, params }) => {
         return errBadRequest(request, ErrBuleprint.PicListInvalid);
       }
       let icons: Icons | null;
+      // 文字标签 = 系统标签（从标题、描述和建筑构成推断，服务端说了算，不接受前端覆盖）
+      //          + 用户标签（前端传名字，服务端按名字找/建，去重、限数量）
+      const stackJson = respData.data.stack
+        ? JSON.stringify(respData.data.stack)
+        : null;
+      const systemTags = detectSystemTags({
+        title: data.title,
+        description: data.description,
+        buildings: respData.data.buildings,
+        stack: respData.data.stack,
+      });
+      const userTagNames = Array.from(
+        new Set((data.user_tags || []).map((s) => (s || "").trim()).filter(Boolean))
+      );
+      if (userTagNames.length > 10) {
+        return errBadRequest(request, ErrBuleprint.UserTagTooMany);
+      }
+      await ensureSystemTagRows();
+      const userTagKeys: string[] = [];
+      for (const name of userTagNames) {
+        if (!isValidUserTagName(name)) {
+          return errBadRequest(request, ErrBuleprint.UserTagInvalid);
+        }
+        userTagKeys.push(await upsertUserTag(name, user.id));
+      }
+      const tag = Array.from(new Set([...systemTags, ...userTagKeys]));
       if (respData.data.blueprint.Layout) {
         icons = {
           Layout: respData.data.blueprint.Layout,
@@ -220,6 +258,7 @@ export const action: ActionFunction = async ({ request, params }) => {
                   description: data.description,
                   blueprint: data.blueprint,
                   tags_id: tags,
+                  tag,
                   pic_list: data.pic_list || [],
                   original: data.original ? 1 : 2,
                   user_id: user.id,
@@ -227,6 +266,7 @@ export const action: ActionFunction = async ({ request, params }) => {
                   buildings: JSON.stringify(
                     normalizeBuildings(respData.data.buildings)
                   ),
+                  stack: stackJson,
                   icons: icons ? JSON.stringify(icons) : null,
                 },
               });
@@ -254,6 +294,7 @@ export const action: ActionFunction = async ({ request, params }) => {
                   description: data.description,
                   blueprint: data.blueprint,
                   tags_id: tags,
+                  tag,
                   pic_list: data.pic_list,
                   original: data.original ? 1 : 2,
                   user_id: user.id,
@@ -261,6 +302,7 @@ export const action: ActionFunction = async ({ request, params }) => {
                   buildings: JSON.stringify(
                     normalizeBuildings(respData.data.buildings)
                   ),
+                  stack: stackJson,
                   updatetime: new Date(),
                   icons: icons ? JSON.stringify(icons) : null,
                 },
@@ -299,7 +341,11 @@ export const action: ActionFunction = async ({ request, params }) => {
           },
           { timeout: 60 * 1000 }
         )
-        .then((resp) => {
+        .then(async (resp) => {
+          // 热度计数在事务外重算（涉及 tag_def，不必和蓝图写入绑成一个事务）：
+          // 旧标签和新标签都要算，否则改掉标签后旧标签的计数不降
+          const oldTags = oldBlueprint?.tag ?? [];
+          await recountTagUsage([...oldTags, ...tag]);
           return { id: resp.id };
         });
     }
@@ -329,6 +375,10 @@ export default function CreateBlueprint() {
   const [visibleTagPanel, setVisibleTagPanel] = useState(false);
   //@ts-ignore
   const [tags, setTags] = useState<RecipePanelItem[]>(blueprint?.tags || []);
+  // 用户文字标签（系统标签服务端自动算，这里只管用户自己加的）
+  const [userTags, setUserTags] = useState<TagDef[]>(
+    (blueprint?.tag_defs || []).filter((d: TagDef) => d.kind !== "system")
+  );
   const sensor = useSensor(PointerSensor, {
     activationConstraint: { distance: 10 },
   });
@@ -597,6 +647,29 @@ export default function CreateBlueprint() {
             </div>
           </RecipePanel>
         </Form.Item>
+        {/* 用户文字标签：自由输入创建，同名自动合并；系统标签（仙术 / 一塔一物）由服务端自动识别，不用手填 */}
+        <Form.Item
+          label={t("blueprint_tags_text")}
+          extra={
+            <div className="flex flex-row justify-end py-1">
+              <Typography.Text type="secondary" className="text-xs">
+                {t("tag_create_hint")}
+              </Typography.Text>
+            </div>
+          }
+        >
+          <TagPickerPanel
+            value={userTags}
+            allowCreate
+            showSystem={false}
+            style={{ width: "100%", padding: "8px 12px", border: "1px solid #d9d9d9", borderRadius: 6 }}
+            onCreate={async (name) => {
+              const key = "u:" + name.normalize("NFKC").toLowerCase().replace(/\s+/g, "");
+              return { key, name, color: "", kind: "user", icon: "tag" as const };
+            }}
+            onChange={setUserTags}
+          />
+        </Form.Item>
         <Divider />
         <Form.Item
           name="title"
@@ -784,6 +857,7 @@ export default function CreateBlueprint() {
                 }
               });
               data.tags = tags;
+              data.user_tags = userTags.map((d) => d.name);
               fetcher.submit(data, {
                 method: "POST",
                 encType: "application/json",

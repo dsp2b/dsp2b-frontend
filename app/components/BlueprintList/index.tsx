@@ -5,6 +5,7 @@ import {
   Card,
   ConfigProvider,
   Divider,
+  type InputRef,
   Form,
   Input,
   List,
@@ -15,13 +16,16 @@ import {
   message,
 } from "antd";
 import RecipePanel from "../RecipePanel";
-import { useContext, useState } from "react";
+import { useContext, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { blueprint, user } from "@prisma/client";
 import { Link, useLocation, useNavigate } from "react-router";
 import DSPCover, { DSPProduct } from "../DSPCover";
 import { CopyOutlined, DownOutlined, LikeOutlined } from "@ant-design/icons";
 import { Building, Collection, Product } from "~/services/blueprint.server";
+import type { TagDef } from "~/utils/blueprint-tag";
+import { tagColor } from "../TagPicker";
+import { TagIcon } from "../TagPicker/icons";
 import { ResponsePromise, replaceSearchParam, request } from "~/utils/api";
 import { useLocale } from "~/utils/i18n";
 import copy from "copy-to-clipboard";
@@ -40,6 +44,8 @@ export type BlueprintItem = blueprint & {
   tags: tag[];
   like_count: number;
   collection_collect: number;
+  // 文字标签定义（服务端解析好），key 在 blueprint.tag 上
+  tag_defs?: TagDef[];
 } & {
   pic: string;
   src_pic_list?: string[];
@@ -56,19 +62,60 @@ const BlueprintList: React.FC<{
     keyword?: string;
     currentPage?: number;
     tags?: tag[];
+    // 当前选中的文字标签（定义）和搜索面板可选的标签
+    selectedTags?: TagDef[];
+    tagPanel?: { system: TagDef[]; user: TagDef[] };
     view?: "cover" | "tag_view" | "product_view" | "game_view";
   };
   sortButton?: React.ReactElement[];
 }> = ({ loader, sortButton }) => {
   const [visibleTagPanel, setVisibleTagPanel] = useState(false);
   const [selectTags, setTags] = useState<tag[]>(loader.tags ? loader.tags : []);
+  const [selectTextTags, setSelectTextTags] = useState<TagDef[]>(
+    loader.selectedTags ? loader.selectedTags : []
+  );
+  // URL 里的 tag 变了（比如点卡片上的标签）要同步到本地选中状态，否则选择框还停在旧值。
+  // loader 是服务端数据，客户端导航后才有新值。按 React 推荐做法在 render 期间
+  // 对比上一次的值来调整 state，不用 effect。比较 key 序列而不是数组引用（每次 loader 都是新数组）。
+  const loaderTagKeys = (loader.selectedTags ?? []).map((d) => d.key).join("\u0001");
+  const [prevLoaderTagKeys, setPrevLoaderTagKeys] = useState(loaderTagKeys);
+  if (prevLoaderTagKeys !== loaderTagKeys) {
+    setPrevLoaderTagKeys(loaderTagKeys);
+    setSelectTextTags(loader.selectedTags ?? []);
+  }
   const { t } = useTranslation();
   const navigate = useNavigate();
   const [form] = Form.useForm();
+  const keywordInput = useRef<InputRef>(null);
   const locale = useLocale();
   const [expand, setExpand] = useState(false);
   const location = useLocation();
   const uLocale = "/" + locale;
+  // 文字标签的选/取消：筛选行和选择面板共用。选完立刻搜。
+  const toggleTextTag = (d: TagDef) => {
+    const has = selectTextTags.some((x) => x.key === d.key);
+    const next = has ? selectTextTags.filter((x) => x.key !== d.key) : [...selectTextTags, d];
+    setSelectTextTags(next);
+    navigate({
+      search: replaceSearchParam(location.search, {
+        keyword: keywordInput.current?.input?.value || "",
+        tags: selectTags.map((v) => v.item_id),
+        tag: next.map((x) => x.key).join(","),
+        page: 1,
+      }),
+    });
+  };
+  // 三处搜索（回车 / 搜索按钮）统一走这里，参数口径一处维护
+  const doSearch = () => {
+    navigate({
+      search: replaceSearchParam(location.search, {
+        keyword: keywordInput.current?.input?.value || "",
+        tags: selectTags.map((v) => v.item_id),
+        tag: selectTextTags.map((d) => d.key).join(","),
+        page: 1,
+      }),
+    });
+  };
   const { darkMode } = useContext(UserContext);
   const listConfig = listTheme(darkMode == "dark");
 
@@ -115,24 +162,28 @@ const BlueprintList: React.FC<{
               </Radio.Button>
             </Radio.Group>
           </Form.Item>
-          <Form.Item name="keyword" label={t("search")} className="!mb-2">
-            <div className="flex flex-row gap-3">
+          {/* 搜索行：关键字 + 产物/标签选择 + 搜索按钮。不能用 Form.Item 包整行——
+              里面的 Radio/Select 的 value 会被 antd Form 当成 keyword 字段的值注入 */}
+          <div className="flex flex-row items-start mb-2">
+            <div
+              className="shrink-0 text-right pr-2"
+              style={{ width: "8.33%", lineHeight: "32px" }}
+            >
+              {t("search")}
+            </div>
+            <div className="flex flex-row gap-3 flex-1">
               <Input
-                name="keyword"
                 defaultValue={loader.keyword}
                 placeholder={t("search_by_keyword")}
-                className="!w-1/3"
+                className="!w-1/4"
+                ref={keywordInput}
                 onKeyUp={(e) => {
                   if (e.key === "Enter") {
-                    navigate({
-                      search: replaceSearchParam(location.search, {
-                        keyword: form.getFieldValue("keyword") || "",
-                        tags: selectTags.map((v) => v.item_id),
-                      }),
-                    });
+                    doSearch();
                   }
                 }}
               />
+              {/* 产物筛选：点开游戏配方面板选产物。文字标签在下面「标签」行直接点，不在这里 */}
               <RecipePanel
                 visible={visibleTagPanel}
                 onClickOutSide={() => {
@@ -149,24 +200,30 @@ const BlueprintList: React.FC<{
                     return [...prevTags, val];
                   });
                   setVisibleTagPanel(false);
+                  // 选完立刻搜
+                  const next = selectTags.some((t) => t.item_id == val.item_id)
+                    ? selectTags
+                    : [...selectTags, val];
+                  navigate({
+                    search: replaceSearchParam(location.search, {
+                      keyword: keywordInput.current?.input?.value || "",
+                      tags: next.map((v) => v.item_id),
+                      tag: selectTextTags.map((d) => d.key).join(","),
+                      page: 1,
+                    }),
+                  });
                 }}
               >
-                <div
-                  className="w-1/3"
-                  onClick={() => {
-                    setVisibleTagPanel(true);
-                  }}
-                >
+                <div className="w-1/2" onClick={() => setVisibleTagPanel(true)}>
                   <Select
                     className="w-full py-1"
                     mode="multiple"
                     placeholder={t("search_by_tags")}
-                    value={selectTags.map((tag) => tag.name)}
-                    dropdownStyle={{ display: "none" }}
-                    dropdownRender={() => <></>}
+                    open={false}
+                    value={selectTags.map((tag) => tag.item_id)}
                     tagRender={(props) => {
                       const item = selectTags.find(
-                        (tag) => tag.name == props.value
+                        (tag) => tag.item_id == props.value
                       );
                       // rc-select 也会为折叠的「+N」占位调用 tagRender（value 为空）
                       if (props.isMaxTag || !item) {
@@ -183,32 +240,29 @@ const BlueprintList: React.FC<{
                           }
                           className="mr-2"
                           closable
-                          onClose={(v) => {
+                          onClose={() => {
                             setTags((prevTags) => {
                               return prevTags.filter(
-                                (tag) => tag.name != props.value
+                                (tag) => tag.item_id != item.item_id
                               );
+                            });
+                            const next = selectTags.filter((t) => t.item_id != item.item_id);
+                            navigate({
+                              search: replaceSearchParam(location.search, {
+                                tags: next.map((v) => v.item_id),
+                                page: 1,
+                              }),
                             });
                           }}
                         >
-                          {props.value}
+                          {item.name}
                         </Tag>
                       );
                     }}
                   />
                 </div>
               </RecipePanel>
-              <Button
-                type="primary"
-                onClick={() => {
-                  navigate({
-                    search: replaceSearchParam(location.search, {
-                      keyword: form.getFieldValue("keyword") || "",
-                      tags: selectTags.map((v) => v.item_id),
-                    }),
-                  });
-                }}
-              >
+              <Button type="primary" onClick={doSearch}>
                 {t("search")}
               </Button>
               <Button
@@ -222,7 +276,7 @@ const BlueprintList: React.FC<{
                 {t("expand")}
               </Button>
             </div>
-          </Form.Item>
+          </div>
           <Form.Item name="view" label={t("view")} className="!mb-2">
             <Radio.Group
               size="small"
@@ -244,6 +298,30 @@ const BlueprintList: React.FC<{
               )}
               <Radio.Button value="game_view">{t("game_view")}</Radio.Button>
             </Radio.Group>
+          </Form.Item>
+          {/* 标签筛选：直接铺在筛选表单最后一行，点一下就筛。两个标签不值得藏进下拉 */}
+          <Form.Item label={t("blueprint_tags_text")} className="!mb-2">
+            <div className="flex flex-row flex-wrap gap-2 items-center">
+              {loader.tagPanel?.system.map((d) => {
+                const checked = selectTextTags.some((x) => x.key === d.key);
+                return (
+                  <Tag.CheckableTag
+                    key={d.key}
+                    checked={checked}
+                    onChange={() => toggleTextTag(d)}
+                    className="px-3 py-0.5 text-sm border"
+                    style={
+                      checked
+                        ? { background: tagColor(d), color: "#fff", borderColor: tagColor(d) }
+                        : { borderColor: "#d9d9d9", color: "rgba(0,0,0,.65)" }
+                    }
+                  >
+                    <TagIcon icon={d.icon} /> {t("tag_" + d.key, { defaultValue: d.name })}
+                  </Tag.CheckableTag>
+                );
+              })}
+
+            </div>
           </Form.Item>
         </Form>
       </Card>
@@ -379,6 +457,29 @@ const BlueprintList: React.FC<{
                         </Typography.Text>
                       }
                     />
+                    {item.tag_defs && item.tag_defs.length > 0 && (
+                      <div className="flex flex-row gap-1 mt-1 flex-wrap">
+                        {item.tag_defs.map((d) => (
+                          <Link
+                            key={d.key}
+                            to={{
+                              search: replaceSearchParam(location.search, {
+                                tag: d.key,
+                                page: 1,
+                              }),
+                            }}
+                          >
+                            <Tag
+                              icon={<TagIcon icon={d.icon} />}
+                              color={tagColor(d)}
+                              className="!mr-0"
+                            >
+                              {t("tag_" + d.key, { defaultValue: d.name })}
+                            </Tag>
+                          </Link>
+                        ))}
+                      </div>
+                    )}
                     <div className="flex flex-row justify-between mt-2">
                       <div>
                         <Link to={uLocale + "/user/" + item.user.id}>

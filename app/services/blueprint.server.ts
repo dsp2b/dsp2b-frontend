@@ -21,6 +21,8 @@ import {
 } from "~/utils/utils.server";
 import { success } from "~/utils/httputils";
 import { tag } from "~/components/BlueprintList";
+import { SYSTEM_TAGS } from "~/utils/blueprint-tag";
+import { listTagDefs, resolveTagDefs } from "./tag.server";
 
 export type IconInfo = {
   ItemID: number;
@@ -55,6 +57,11 @@ export type ParseBlueprint = {
   blueprint: BlueprintHeader;
   buildings: Building[];
   products: Product[];
+  // 堆叠特征（Go 解析接口算的），仙术识别用；老版本接口不返回
+  stack?: {
+    per_item?: Record<string, number>;
+    belt_same_yaw_max?: number;
+  } | null;
 };
 
 export type ParseBlueprintResponse = APIDataResponse<ParseBlueprint>;
@@ -64,6 +71,8 @@ export interface Building {
   name: string;
   icon_path: string;
   count: number;
+  // 该建筑类型上跑过的配方 id（去重）。老数据没有这个字段（解析接口以前不返回），黑盒识别时会视为「无配方」
+  recipe_ids?: number[];
 }
 
 export interface Collection {
@@ -250,10 +259,15 @@ export async function blueprintList(
   const keyword = url.searchParams.get("keyword") || "";
   const view = url.searchParams.get("view") || "cover";
   const noShowRoot = url.searchParams.get("root") === "false";
-  const tags = (url.searchParams.get("tags") || "")
+  const productTags = (url.searchParams.get("tags") || "")
     .split(",")
     .filter((v) => v)
     .map((v) => parseInt(v));
+  // 文字标签筛选（仙术 / 一塔一物 / 用户标签），多个为「或」关系；参数名 tag
+  const tags = (url.searchParams.get("tag") || "")
+    .split(",")
+    .map((v) => v.trim())
+    .filter((v) => v);
   const where: any = {};
   if (options?.collection) {
     if (noShowRoot) {
@@ -285,6 +299,11 @@ export async function blueprintList(
       contains: keyword,
     };
   }
+  if (tags.length) {
+    where.tag = {
+      hasSome: tags,
+    };
+  }
   let list: blueprint[];
   const select: any = {
     id: true,
@@ -292,6 +311,7 @@ export async function blueprintList(
     description: true,
     pic_list: true,
     tags_id: true,
+    tag: true,
     copy_count: true,
     icons: true,
     user: {
@@ -301,14 +321,14 @@ export async function blueprintList(
       },
     },
   };
-  if (tags.length) {
+  if (productTags.length) {
     where.tags_id = {
-      hasSome: tags,
+      hasSome: productTags,
     };
     select.blueprint_product = {
       where: {
         item_id: {
-          in: tags,
+          in: productTags,
         },
       },
       take: 4,
@@ -323,7 +343,7 @@ export async function blueprintList(
     case "product_sort":
       const productList = await prisma.blueprint_product.findMany({
         where: {
-          item_id: tags[0],
+          item_id: productTags[0],
           blueprint: where,
         },
         include: {
@@ -444,6 +464,17 @@ export async function blueprintList(
     });
   });
 
+  // 文字标签：key → 定义，一次性批量解析（不走 N+1），挂在 val.tag_defs
+  const allTagKeys = Array.from(
+    new Set(list.flatMap((val: any) => val.tag || []))
+  );
+  const tagDefMap = new Map(
+    (await resolveTagDefs(allTagKeys)).map((d) => [d.key, d])
+  );
+  list.forEach((val: any) => {
+    val.tag_defs = (val.tag || []).map((k: string) => tagDefMap.get(k)!);
+  });
+
   await Promise.all(
     list.map(async (val: any) => {
       const count = await prisma.blueprint_collection.count({
@@ -467,7 +498,10 @@ export async function blueprintList(
     keyword,
     view: view,
     currentPage: page,
-    tags: blueprintTags(tags),
+    tags: blueprintTags(productTags),
+    // 当前选中的文字标签定义（回显用）+ 搜索面板的全量标签（系统 + 热门用户标签）
+    selectedTags: await resolveTagDefs(tags),
+    tagPanel: await listTagDefs(),
   };
 }
 

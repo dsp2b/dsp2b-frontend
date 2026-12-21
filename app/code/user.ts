@@ -26,7 +26,9 @@ export enum ErrBuleprint {
   PicListInvalid,
   NotFound,
   CollectionInvalid,
-  CollectionCountLimit
+  CollectionCountLimit,
+  UserTagTooMany,
+  UserTagInvalid,
 }
 
 export enum ErrCollection {

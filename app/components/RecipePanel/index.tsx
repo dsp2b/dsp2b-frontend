@@ -65,12 +65,16 @@ export default function RecipePanel({
   onSelect,
   visible,
   defaultPanel,
+  embedded,
 }: {
   children?: ReactNode;
   onClickOutSide: () => void;
   onSelect: (item: RecipePanelItem) => void;
   visible: boolean;
   defaultPanel?: "thing" | "building";
+  // 嵌入模式：不渲染自己的 Popover，只渲染面板内容（给外面已经套了 Popover 的场景用，
+  // 比如列表页把产物面板和文字标签面板合在一个 Popover 里分页显示）
+  embedded?: boolean;
 }) {
   const request = useRequest<GetRecipePanel>("/web-api/blueprint");
   const [firstVisible, setFirstVisible] = useState(false);
@@ -96,53 +100,57 @@ export default function RecipePanel({
     }
   }, [firstVisible]);
 
+  const panelContent = (
+    <div
+      className="flex flex-col p-4 bg-gray-600 dark:bg-gray-800 gap-2"
+      style={{
+        width: 652,
+      }}
+    >
+      <div className="flex flex-row gap-6">
+          <Button
+            onClick={() => {
+              setShowThingPanel(true);
+            }}
+          >
+            {t("things")}
+          </Button>
+          <Button
+            onClick={() => {
+              setShowThingPanel(false);
+            }}
+          >
+            {t("buildings")}
+          </Button>
+        </div>
+      <Panel
+        style={{
+          display: showThingPanel ? "flex" : "none",
+        }}
+        panel={request.data?.thing_panel || []}
+        onClick={(val) => {
+          onSelect(val);
+        }}
+      />
+      <Panel
+        style={{
+          display: showThingPanel ? "none" : "flex",
+        }}
+        panel={request.data?.building_panel || []}
+        onClick={(val) => {
+          onSelect(val);
+        }}
+      />
+    </div>
+  );
+  if (embedded) {
+    return panelContent;
+  }
   return (
     <Popover
       open={visible}
       trigger="click"
-      content={
-        <div
-          className="flex flex-col p-4 bg-gray-600 dark:bg-gray-800 gap-2"
-          style={{
-            width: 652,
-          }}
-        >
-          <div className="flex flex-row gap-6">
-            <Button
-              onClick={() => {
-                setShowThingPanel(true);
-              }}
-            >
-              {t("things")}
-            </Button>
-            <Button
-              onClick={() => {
-                setShowThingPanel(false);
-              }}
-            >
-              {t("buildings")}
-            </Button>
-          </div>
-          <Panel
-            style={{
-              display: showThingPanel ? "flex" : "none",
-            }}
-            panel={request.data?.thing_panel || []}
-            onClick={(val) => {
-              onSelect(val);
-            }}
-          />
-          <Panel
-            style={{
-              display: showThingPanel ? "none" : "flex",
-            }}
-            panel={request.data?.building_panel || []}
-            onClick={(val) => {
-              onSelect(val);
-            }}
-          />
-        </div>
-      }
+      content={panelContent}
       onOpenChange={(open) => {
         if (!open) {
           onClickOutSide();

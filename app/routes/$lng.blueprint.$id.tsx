@@ -44,6 +44,10 @@ import { BlueprintItem } from "~/components/BlueprintList";
 import DSPCover from "~/components/DSPCover";
 import prisma from "~/db.server";
 import { authenticator } from "~/services/auth.server";
+import { listTagDefs, resolveTagDefs } from "~/services/tag.server";
+import type { TagDef } from "~/utils/blueprint-tag";
+import TagPickerPanel, { tagColor } from "~/components/TagPicker";
+import { TagIcon } from "~/components/TagPicker/icons";
 import {
   Building,
   blueprintBuildings,
@@ -108,6 +112,8 @@ export const loader: LoaderFunction = async ({ request, params }) => {
         icon_path: iconMap.get(val)?.IconPath,
       };
     }) || [];
+  // 文字标签（系统 + 用户）定义，给页面展示和作者编辑用
+  const tag_defs = await resolveTagDefs(blueprint.tag ?? []);
   if (blueprint.pic_list) {
     blueprint.pic_list = blueprint.pic_list.map((val) => ossFileUrl(val));
   }
@@ -178,6 +184,7 @@ export const loader: LoaderFunction = async ({ request, params }) => {
   const uLocale = "/" + getLocale(request);
   blueprint.user.avatar = ossFileUrl(blueprint.user.avatar);
   const buildings = blueprintBuildings(blueprint.buildings);
+  const self = !!user && user.id == blueprint.user_id;
   return json({
     user,
     blueprint,
@@ -186,9 +193,11 @@ export const loader: LoaderFunction = async ({ request, params }) => {
     collections,
     like_count,
     is_like: is_like ? true : false,
-    self: user && user.id == blueprint.user_id,
+    self,
     href: process.env.APP_DOMAIN + uLocale + "/blueprint/" + blueprint.id,
     is_collect,
+    tag_defs,
+    tagPanel: self ? await listTagDefs() : undefined,
   });
 };
 
@@ -219,11 +228,31 @@ export default function Blueprint() {
     self: boolean;
     href: string;
     is_collect: boolean;
+    tag_defs: TagDef[];
+    tagPanel?: { system: TagDef[]; user: TagDef[] };
   }>();
   const { t } = useTranslation();
   const [likeCount, setLikeCount] = useState(loader.like_count);
   const [isLike, setIsLike] = useState(loader.is_like);
   const likeReq = useRequest("/web-api/blueprint/:id");
+  // 文字标签：作者本人可改用户标签（系统标签只读，由识别逻辑决定）
+  const [tagDefs, setTagDefs] = useState<TagDef[]>(loader.tag_defs ?? []);
+  const [editingTags, setEditingTags] = useState(false);
+  const tagReq = useRequest<{ tag_defs: TagDef[] }>("/web-api/blueprint/:id");
+  // 作者编辑后保存：只传用户标签的名字，系统标签服务端重算
+  const saveTags = async (nextUser: TagDef[]) => {
+    await tagReq
+      .submit({
+        method: "POST",
+        body: { action: "tag", tags: nextUser.map((d) => d.name) },
+        params: { id: loader.blueprint.id },
+      })
+      .success((data) => {
+        setTagDefs(data.tag_defs);
+        setEditingTags(false);
+        message.success(t("tag_saved"));
+      });
+  };
   const collections = (loader.collections ?? []).slice(0, 2);
   const buildings = loader.buildings;
   const reqSelfCollection = useRequest<collectItem[]>("/web-api/blueprint/:id");
@@ -353,6 +382,62 @@ export default function Blueprint() {
               onClose={() => setOpenReplacePanel(false)}
             />
           </div>
+          {/* 文字标签：系统标签（仙术 / 一塔一物）+ 用户标签。点标签跳列表筛选；
+              作者本人可编辑用户标签，系统标签只读（由识别逻辑决定） */}
+          <div className="flex flex-row flex-wrap items-center gap-1 mt-2">
+            <Typography.Text type="secondary" className="mr-1 text-sm">
+              {t("blueprint_tags_text")}:
+            </Typography.Text>
+            {tagDefs.length === 0 && !editingTags && (
+              <Typography.Text type="secondary" className="text-sm">
+                -
+              </Typography.Text>
+            )}
+            {tagDefs.map((d) => (
+              <Link
+                key={d.key}
+                to={{ pathname: uLocale + "/", search: "tag=" + encodeURIComponent(d.key) }}
+              >
+                <Tag icon={<TagIcon icon={d.icon} />} color={tagColor(d)} className="!mr-0">
+                  {t("tag_" + d.key, { defaultValue: d.name })}
+                </Tag>
+              </Link>
+            ))}
+            {loader.self && !editingTags && (
+              <Button
+                size="small"
+                type="link"
+                icon={<EditOutlined />}
+                onClick={() => setEditingTags(true)}
+              >
+                {t("edit_tags")}
+              </Button>
+            )}
+          </div>
+          {editingTags && loader.self && (
+            <div className="mt-2 p-3 border rounded flex flex-col gap-2">
+              <TagPickerPanel
+                value={tagDefs}
+                systemLocked
+                allowCreate
+                style={{ width: "100%", maxWidth: "none" }}
+                onChange={(next) => {
+                  // 增删即保存（去掉确认步骤，和主流标签编辑体验一致）；系统标签 locked 不会出现在变更里
+                  saveTags(next.filter((d) => d.kind !== "system"));
+                }}
+                onCreate={async (name) => {
+                  // 面板里「创建」只负责把名字变成一个临时定义塞进 value，真正落库在 saveTags
+                  const key = "u:" + name.normalize("NFKC").toLowerCase().replace(/\s+/g, "");
+                  return { key, name, color: "", kind: "user", icon: "tag" as const };
+                }}
+              />
+              <div className="flex flex-row justify-end">
+                <Button size="small" onClick={() => setEditingTags(false)}>
+                  {t("close")}
+                </Button>
+              </div>
+            </div>
+          )}
           <Divider />
           <div>
             <MarkdownView
