@@ -1,7 +1,9 @@
-import { Link } from "react-router";
+import type { MouseEvent } from "react";
+import { Link, useLocation } from "react-router";
 import { useTranslation } from "react-i18next";
 import { FolderOpenIcon, LogOutIcon, UserIcon } from "lucide-react";
 import type { UserAuth } from "~/services/user.server.ts";
+import { useAuthDialog, useRequireLogin } from "~/components/auth";
 import { Button } from "~/components/ui/button";
 import {
   DropdownMenu,
@@ -13,7 +15,19 @@ import {
   DropdownMenuTrigger,
 } from "~/components/ui/dropdown-menu";
 import { UserAvatar } from "~/components/UserAvatar";
+import { buildLoginUrl } from "~/utils/return-to";
 import { notify } from "./notify";
+
+function isPlainLeftClick(e: MouseEvent<HTMLAnchorElement>): boolean {
+  return (
+    !e.defaultPrevented &&
+    e.button === 0 &&
+    !e.metaKey &&
+    !e.altKey &&
+    !e.ctrlKey &&
+    !e.shiftKey
+  );
+}
 
 export function PublishButton({
   locale,
@@ -27,12 +41,34 @@ export function PublishButton({
   className?: string;
 }) {
   const { t } = useTranslation("shell");
-  const to = isLoggedIn ? `/${locale}/create/blueprint` : `/${locale}/login`;
+  const requireLogin = useRequireLogin();
+  const { preloadAuthNamespace } = useAuthDialog();
+
+  const publishPath = `/${locale}/create/blueprint`;
+  const to = isLoggedIn ? publishPath : buildLoginUrl(locale, publishPath);
+
+  const handleClick = (e: MouseEvent<HTMLAnchorElement>) => {
+    if (!isLoggedIn && isPlainLeftClick(e)) {
+      e.preventDefault();
+      onAction?.();
+      requireLogin({ kind: "publish" }, { preset: "publish" });
+      return;
+    }
+    onAction?.();
+  };
+
   return (
     <Button
       nativeButton={false}
       className={className}
-      render={<Link to={to} onClick={onAction} />}
+      render={
+        <Link
+          to={to}
+          onClick={handleClick}
+          onMouseEnter={!isLoggedIn ? preloadAuthNamespace : undefined}
+          onFocus={!isLoggedIn ? preloadAuthNamespace : undefined}
+        />
+      }
     >
       {t("publish")}
     </Button>
@@ -49,12 +85,35 @@ export function LoginButton({
   className?: string;
 }) {
   const { t } = useTranslation("shell");
+  const location = useLocation();
+  const { openAuthDialog, preloadAuthNamespace } = useAuthDialog();
+
+  const currentPath = `${location.pathname}${location.search}${location.hash}`;
+  const to = buildLoginUrl(locale, currentPath);
+
+  const handleClick = (e: MouseEvent<HTMLAnchorElement>) => {
+    if (isPlainLeftClick(e)) {
+      e.preventDefault();
+      onAction?.();
+      openAuthDialog({ mode: "login" });
+      return;
+    }
+    onAction?.();
+  };
+
   return (
     <Button
       variant="outline"
       nativeButton={false}
       className={className}
-      render={<Link to={`/${locale}/login`} onClick={onAction} />}
+      render={
+        <Link
+          to={to}
+          onClick={handleClick}
+          onMouseEnter={preloadAuthNamespace}
+          onFocus={preloadAuthNamespace}
+        />
+      }
     >
       {t("login")}
     </Button>

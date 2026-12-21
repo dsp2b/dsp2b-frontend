@@ -1,6 +1,3 @@
-import { randomBytes } from "node:crypto";
-import { createCookie, redirect } from "react-router";
-
 export interface OAuthProfile {
   id: string;
   displayName?: string;
@@ -22,14 +19,6 @@ export interface OAuthProviderConfig {
   fetchProfile: (accessToken: string, clientID: string) => Promise<OAuthProfile>;
 }
 
-export const oauthStateCookie = createCookie("oauth2_state", {
-  httpOnly: true,
-  sameSite: "lax",
-  path: "/",
-  maxAge: 600,
-  secure: process.env.NODE_ENV === "production",
-});
-
 export function buildAuthorizationURL(
   config: Pick<OAuthProviderConfig, "authorizationURL" | "clientID" | "callbackURL" | "scope">,
   state: string
@@ -41,27 +30,6 @@ export function buildAuthorizationURL(
   url.searchParams.set("scope", config.scope);
   url.searchParams.set("state", state);
   return url;
-}
-
-export async function startOAuthRedirect(config: OAuthProviderConfig): Promise<Response> {
-  const state = randomBytes(16).toString("hex");
-  const authUrl = buildAuthorizationURL(config, state);
-  return redirect(authUrl.toString(), {
-    headers: {
-      "Set-Cookie": await oauthStateCookie.serialize(state),
-    },
-  });
-}
-
-export async function validateOAuthState(request: Request): Promise<string | null> {
-  const url = new URL(request.url);
-  const code = url.searchParams.get("code");
-  const state = url.searchParams.get("state");
-  const cookieState = await oauthStateCookie.parse(request.headers.get("Cookie"));
-  if (!code || !state || !cookieState || state !== cookieState) {
-    return null;
-  }
-  return code;
 }
 
 export async function exchangeOAuthProfile(

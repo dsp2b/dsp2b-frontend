@@ -10,10 +10,7 @@ import { oauth_type } from "@prisma/client";
 import { isSessionValid, oauthEmailToStore } from "~/utils/session-policy";
 import {
   discordOAuth,
-  exchangeOAuthProfile,
-  oauthStateCookie,
   qqOAuth,
-  type OAuthProviderConfig,
 } from "~/utils/oauth/providers.server";
 
 export class AuthorizationError extends Error {
@@ -251,40 +248,6 @@ export async function oauthVerify(
     username: user.username,
     avatar: ossFileUrl(user.avatar),
   };
-}
-
-export async function handleOAuthCallback(
-  request: Request,
-  provider: OAuthProviderConfig,
-  oauthType: oauth_type,
-  code: string,
-  failureRedirect: string
-): Promise<Response> {
-  const clearState = await oauthStateCookie.serialize("", { maxAge: 0 });
-  const headers = new Headers();
-  headers.append("Set-Cookie", clearState);
-  try {
-    const profile = await exchangeOAuthProfile(provider, code);
-    const loginUser = await authenticator.isAuthenticated(request);
-    const user = await oauthVerify(request, profile.id, oauthType, {
-      displayName: profile.displayName,
-      email: profile.email,
-      verified: profile.verified,
-      photo: profile.photo,
-    });
-    if (!loginUser) {
-      const setSessionCookie = await authenticator.commitUserSession(
-        request,
-        user,
-        provider.name
-      );
-      headers.append("Set-Cookie", setSessionCookie);
-    }
-    return redirect("/", { headers });
-  } catch (err) {
-    console.error(`${provider.name} OAuth callback error:`, err);
-    return redirect(failureRedirect, { headers });
-  }
 }
 
 export { discordOAuth, qqOAuth };

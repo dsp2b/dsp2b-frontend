@@ -5,9 +5,10 @@
 /* 深色由 <html> 或 <body> 上的 .dark 决定（root.tsx 目前放在 body） */
 @custom-variant dark (&:where(.dark, .dark *));
 
-/* 手机断点与画稿一致：821px 起是桌面，控件 36px；以下 44px */
+/* 手机断点与画稿一致：821px 起是桌面，控件 36px；以下 44px。
+   必须用 rem：其他断点是 rem，单位不同时 Tailwind 排不出先后，sm: 会盖过 md: */
 @theme {
-	--breakpoint-md: 821px;
+	--breakpoint-md: 51.3125rem;
 }
 
 /* 颜色只给统一的名字，页面和组件都不写具体色值 */

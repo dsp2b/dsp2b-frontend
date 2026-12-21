@@ -255,7 +255,7 @@ test("系统要求减少动态效果时不播放动画", () => {
 
 test("控件 821px 以下高 44px、及以上高 36px", () => {
   // 手机断点与画稿一致，shadcn 组件里的 max-md: 才会落在 820px
-  assert.match(CSS, /--breakpoint-md:\s*821px/);
+  assert.match(CSS, /--breakpoint-md:\s*51\.3125rem/);
   for (const file of ["button.tsx", "input.tsx", "select.tsx", "input-group.tsx", "tabs.tsx"]) {
     const source = readFileSync(path.join(UI_DIR, file), "utf8");
     assert.match(source, /(?:^|[\s"])(?:data-\[size=default\]:)?h-9(?:[\s"]|$)/, `${file} 桌面高度不是 36px`);

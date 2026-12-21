@@ -1,6 +1,7 @@
 import { useContext, useEffect, type ReactNode } from "react";
 import { useLocation } from "react-router";
 import { useTranslation } from "react-i18next";
+import { AuthProvider } from "~/components/auth";
 import { UserContext } from "~/context-manager";
 import { Toaster } from "~/components/ui/sonner";
 import type { ResolvedTheme, ThemePreference } from "~/utils/theme";
@@ -34,34 +35,36 @@ export default function MainLayout({
   }, [location.key]);
 
   return (
-    <div className="ui-root flex min-h-dvh flex-col bg-background text-foreground">
-      <a
-        href="#main-content"
-        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-md focus:bg-card focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-foreground focus:shadow-md focus:ring-2 focus:ring-ring"
-      >
-        {t("skip_to_content")}
-      </a>
+    <AuthProvider locale={locale}>
+      <div className="ui-root flex min-h-dvh flex-col bg-background text-foreground">
+        <a
+          href="#main-content"
+          className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-md focus:bg-card focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-foreground focus:shadow-md focus:ring-2 focus:ring-ring"
+        >
+          {t("skip_to_content")}
+        </a>
 
-      <SiteHeader
-        locale={locale}
-        themePreference={themePreference}
-        resolvedTheme={resolvedTheme}
-        user={user}
-        onThemeChange={onThemeChange}
-        onLocaleChange={onLocaleChange}
-        onLogout={onLogout}
-      />
+        <SiteHeader
+          locale={locale}
+          themePreference={themePreference}
+          resolvedTheme={resolvedTheme}
+          user={user}
+          onThemeChange={onThemeChange}
+          onLocaleChange={onLocaleChange}
+          onLogout={onLogout}
+        />
 
-      <main
-        id="main-content"
-        tabIndex={-1}
-        className="mx-auto w-full max-w-[1360px] flex-1 px-4 py-4 outline-none md:px-6 md:py-6"
-      >
-        {children}
-      </main>
+        <main
+          id="main-content"
+          tabIndex={-1}
+          className="mx-auto w-full max-w-[1360px] flex-1 px-4 py-4 outline-none md:px-6 md:py-6"
+        >
+          {children}
+        </main>
 
-      <SiteFooter locale={locale} />
-      <Toaster />
-    </div>
+        <SiteFooter locale={locale} />
+        <Toaster />
+      </div>
+    </AuthProvider>
   );
 }

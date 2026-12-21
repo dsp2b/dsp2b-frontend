@@ -7,9 +7,16 @@ import {
   buildAuthorizationURL,
   discordOAuth,
   qqOAuth,
-  startOAuthRedirect,
-  validateOAuthState,
 } from "./oauth/providers.server.ts";
+import {
+  ERR_BIND_DISCORD,
+  ERR_BIND_QQ,
+  buildOAuthErrorRedirect,
+  classifyOAuthCallbackFailure,
+  readOAuthFlowCookie,
+  resolveOAuthLocale,
+  startOAuthFlow,
+} from "../routes/login/oauth-state.server.ts";
 
 test("buildAuthorizationURL 正确构造 OAuth2 授权跳转参数", () => {
   const url = buildAuthorizationURL(
@@ -30,35 +37,6 @@ test("buildAuthorizationURL 正确构造 OAuth2 授权跳转参数", () => {
   );
   assert.equal(url.searchParams.get("scope"), "identify email");
   assert.equal(url.searchParams.get("state"), "state-xyz");
-});
-
-test("startOAuthRedirect 与 validateOAuthState 校验 CSRF state", async () => {
-  const resp = await startOAuthRedirect(discordOAuth);
-  assert.equal(resp.status, 302);
-  const location = resp.headers.get("Location");
-  const setCookie = resp.headers.get("Set-Cookie");
-  assert.ok(location);
-  assert.ok(setCookie);
-  const state = new URL(location).searchParams.get("state");
-  assert.ok(state && state.length === 32);
-
-  const cookiePair = setCookie.split(";")[0];
-  const validReq = new Request(
-    `https://www.dsp2b.com/login/discord/callback?code=abc123&state=${state}`,
-    { headers: { Cookie: cookiePair } }
-  );
-  assert.equal(await validateOAuthState(validReq), "abc123");
-
-  const mismatchReq = new Request(
-    "https://www.dsp2b.com/login/discord/callback?code=abc123&state=wrong",
-    { headers: { Cookie: cookiePair } }
-  );
-  assert.equal(await validateOAuthState(mismatchReq), null);
-
-  const noCookieReq = new Request(
-    `https://www.dsp2b.com/login/discord/callback?code=abc123&state=${state}`
-  );
-  assert.equal(await validateOAuthState(noCookieReq), null);
 });
 
 test("QQ OAuth token 响应解析兼容 URLSearchParams", async () => {
@@ -88,5 +66,133 @@ test("app/routes.ts 所有路由文件均存在且不占用 /api 前缀", () => 
     }
   };
   walk(routes);
-  assert.equal(seenFiles.length, 29);
+  assert.equal(seenFiles.length, 30);
+});
+
+test("startOAuthFlow 把 return_to 写入签名 cookie，不放进第三方授权 URL", async () => {
+  const resp = await startOAuthFlow(discordOAuth, {
+    returnTo: "/en/blueprint/bp1",
+    lng: "en",
+    binding: false,
+  });
+  assert.equal(resp.status, 302);
+  const location = resp.headers.get("Location");
+  const setCookie = resp.headers.get("Set-Cookie");
+  assert.ok(location);
+  assert.ok(setCookie);
+
+  const authUrl = new URL(location);
+  assert.equal(authUrl.searchParams.get("return_to"), null);
+  assert.ok(!location.includes("blueprint"));
+  const state = authUrl.searchParams.get("state");
+  assert.ok(state && state.length === 32);
+
+  const cookiePair = setCookie.split(";")[0];
+  const cbReq = new Request("https://www.dsp2b.com/login/discord/callback", {
+    headers: { Cookie: cookiePair },
+  });
+  const parsed = await readOAuthFlowCookie(cbReq);
+  assert.deepEqual(parsed, {
+    state,
+    returnTo: "/en/blueprint/bp1",
+    lng: "en",
+    binding: false,
+  });
+
+  // 篡改签名 cookie 后解析为 null
+  const tamperedReq = new Request("https://www.dsp2b.com/login/discord/callback", {
+    headers: { Cookie: cookiePair + "tampered" },
+  });
+  assert.equal(await readOAuthFlowCookie(tamperedReq), null);
+});
+
+test("startOAuthFlow 拒绝把外部 return_to 写入状态 cookie", async () => {
+  const resp = await startOAuthFlow(qqOAuth, {
+    returnTo: "//evil.example/phish",
+    lng: "zh-CN",
+    binding: false,
+  });
+  const cookiePair = resp.headers.get("Set-Cookie")!.split(";")[0];
+  const parsed = await readOAuthFlowCookie(
+    new Request("https://www.dsp2b.com/login/qq/callback", {
+      headers: { Cookie: cookiePair },
+    })
+  );
+  assert.equal(parsed?.returnTo, null);
+});
+
+test("resolveOAuthLocale 优先取 return_to 中的语言，其次 cookie", () => {
+  assert.equal(
+    resolveOAuthLocale({
+      returnTo: "/en/blueprint/1",
+      cookieLng: "zh-CN",
+      langCookieValue: "zh-CN",
+    }),
+    "en"
+  );
+  assert.equal(
+    resolveOAuthLocale({
+      returnTo: null,
+      cookieLng: "en",
+      langCookieValue: "zh-CN",
+    }),
+    "en"
+  );
+  assert.equal(
+    resolveOAuthLocale({
+      returnTo: null,
+      cookieLng: null,
+      langCookieValue: "en",
+    }),
+    "en"
+  );
+  assert.equal(resolveOAuthLocale({}), "zh-CN");
+});
+
+test("buildOAuthErrorRedirect 登录失败回登录页保留 return_to，绑定冲突回个人资料页且区分 QQ/Discord 错误码", () => {
+  assert.equal(
+    buildOAuthErrorRedirect({
+      provider: "discord",
+      reason: "cancelled",
+      lng: "en",
+      returnTo: "/en/blueprint/42",
+      binding: false,
+    }),
+    "/en/login?return_to=%2Fen%2Fblueprint%2F42&oauth_error=cancelled&provider=discord"
+  );
+
+  assert.equal(
+    buildOAuthErrorRedirect({
+      provider: "qq",
+      reason: "already_bound",
+      lng: "zh-CN",
+      returnTo: null,
+      binding: true,
+    }),
+    `/zh-CN/user/edit?oauth_error=already_bound&provider=qq&code=${ERR_BIND_QQ}`
+  );
+
+  assert.equal(
+    buildOAuthErrorRedirect({
+      provider: "discord",
+      reason: "already_bound",
+      lng: "en",
+      returnTo: "/en/user/edit",
+      binding: true,
+    }),
+    `/en/user/edit?oauth_error=already_bound&provider=discord&code=${ERR_BIND_DISCORD}`
+  );
+
+  assert.equal(
+    classifyOAuthCallbackFailure(
+      new URL("https://www.dsp2b.com/login/discord/callback?error=access_denied")
+    ),
+    "cancelled"
+  );
+  assert.equal(
+    classifyOAuthCallbackFailure(
+      new URL("https://www.dsp2b.com/login/discord/callback?error=server_error")
+    ),
+    "failed"
+  );
 });
