@@ -286,7 +286,31 @@ export async function runRawWrite(
   return reply as Record<string, unknown>;
 }
 
-export async function applyBlueprintInTransaction(
+const CONFLICT_RETRY_DELAYS_MS = [100, 300, 1000, 2000, 5000, 10000];
+
+/**
+ * 某一行正被另一个事务占用时（作者正在保存，或上次被强行中断、数据库还没回滚）等一会儿再写。
+ * 每次重跑都重新核对代码和 updatetime，不会覆盖别人刚写入的内容。
+ */
+async function applyBlueprintWithRetry(
+  prisma: PrismaClient,
+  row: { id: string; blueprint: string; updatetime: Date },
+  next: BackfillNextState
+): Promise<"applied" | "changed_during_run"> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await applyBlueprintInTransaction(prisma, row, next);
+    } catch (err) {
+      const delay = CONFLICT_RETRY_DELAYS_MS[attempt];
+      if ((err as { code?: unknown } | null)?.code !== "P2034" || delay === undefined) {
+        throw err;
+      }
+      await new Promise((resolve) => setTimeout(resolve, delay));
+    }
+  }
+}
+
+async function applyBlueprintInTransaction(
   prisma: PrismaClient,
   row: { id: string; blueprint: string; updatetime: Date },
   next: BackfillNextState
@@ -946,7 +970,7 @@ async function runReportOrApply(opts: {
         for (const { row, decision } of backedUpItems) {
           const next = decision.next!;
           try {
-            const outcome = await applyBlueprintInTransaction(prisma, row, next);
+            const outcome = await applyBlueprintWithRetry(prisma, row, next);
             if (outcome === "changed_during_run") {
               recordSkipped(row, "changed_during_run");
               continue;
