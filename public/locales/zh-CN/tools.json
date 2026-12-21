@@ -1,0 +1,21 @@
+{
+  "title": "工具",
+  "preview_name": "蓝图 3D 预览",
+  "preview_desc": "粘贴一段蓝图代码，摆进存档之前先看清楚。",
+  "preview_point_1": "转动查看真实模型，或切到俯视图",
+  "preview_point_2": "每分钟运入和运出多少，哪一步产能不够",
+  "preview_point_3": "改完可以复制代码或保存为文件",
+  "preview_open": "打开 3D 预览",
+  "preview_hint": "站内蓝图不用粘贴，在详情页点“3D 预览”就行。",
+  "preview_image_alt": "蓝图 3D 预览画面",
+  "production_title": "算产量",
+  "production_desc": "先定每分钟要多少，再反推机器和原料。都由社区玩家维护。",
+  "svlik_name": "量产量化计算器",
+  "svlik_desc": "想知道一条线占多大、耗多少电，用这个。",
+  "svlik_point_1": "按每分钟产量或机器数量来算",
+  "dsp_calc_name": "量化计算器",
+  "dsp_calc_desc": "装了模组，或者想逐项指定配方和增产方式，用这个。",
+  "dsp_calc_point_1": "可以保存生产策略和需求列表",
+  "game_version": "游戏版本为 {{version}}",
+  "opens_new_window": "（在新窗口打开）"
+}
