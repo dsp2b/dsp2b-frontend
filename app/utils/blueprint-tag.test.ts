@@ -29,24 +29,62 @@ test("isXianshu：否定写法不算", () => {
 });
 
 test("isYitaYiwu：只有站和地基不算（地基是装饰）", () => {
+  const oneMain = [{ item_id: 1101, role: "main" }];
   assert.equal(
-    isYitaYiwu({ buildings: [{ item_id: 2104, count: 1 }, { item_id: 1131, count: 1 }] }),
+    isYitaYiwu({ buildings: [{ item_id: 2104, count: 1 }, { item_id: 1131, count: 1 }], items: oneMain }),
     false
   );
   assert.equal(
-    isYitaYiwu({ buildings: [{ item_id: 2104, count: 1 }, { item_id: 2201, count: 1 }] }),
+    isYitaYiwu({ buildings: [{ item_id: 2104, count: 1 }, { item_id: 2201, count: 1 }], items: oneMain }),
     true
   );
 });
 
 test("isYitaYiwu：物流站(2103)和星际站(2104)都算站，两个行星内站也不行", () => {
+  const oneMain = [{ item_id: 1101, role: "main" }];
   assert.equal(
-    isYitaYiwu({ buildings: [{ item_id: 2103, count: 2 }, { item_id: 2303, count: 1 }] }),
+    isYitaYiwu({ buildings: [{ item_id: 2103, count: 2 }, { item_id: 2303, count: 1 }], items: oneMain }),
     false
   );
   assert.equal(
-    isYitaYiwu({ buildings: [{ item_id: 2103, count: 1 }, { item_id: 2303, count: 1 }] }),
+    isYitaYiwu({ buildings: [{ item_id: 2103, count: 1 }, { item_id: 2303, count: 1 }], items: oneMain }),
     true
+  );
+});
+
+test("isYitaYiwu：需要恰好 1 种主产物，副产不计为主产物，缺省 items 不判", () => {
+  const buildings = [{ item_id: 2104, count: 1 }, { item_id: 2303, count: 4 }];
+  // 未传 items（老调用方）→ 不判一塔一物
+  assert.equal(isYitaYiwu({ buildings }), false);
+  assert.equal(isYitaYiwu({ buildings, items: null }), false);
+  // 0 种主产物 → false
+  assert.equal(isYitaYiwu({ buildings, items: [] }), false);
+  assert.equal(isYitaYiwu({ buildings, items: [{ item_id: 1001, role: "input" }] }), false);
+  // 只有副产没有主产物 → false（副产不计为主产物）
+  assert.equal(isYitaYiwu({ buildings, items: [{ item_id: 1120, role: "byproduct" }] }), false);
+  // 恰好 1 种主产物（带副产/原料/余量）→ true
+  assert.equal(
+    isYitaYiwu({
+      buildings,
+      items: [
+        { item_id: 1101, role: "main" },
+        { item_id: 1120, role: "byproduct" },
+        { item_id: 1102, role: "surplus" },
+        { item_id: 1001, role: "input" },
+      ],
+    }),
+    true
+  );
+  // 2 种主产物 → false
+  assert.equal(
+    isYitaYiwu({
+      buildings,
+      items: [
+        { item_id: 1101, role: "main" },
+        { item_id: 1102, role: "main" },
+      ],
+    }),
+    false
   );
 });
 
@@ -106,8 +144,16 @@ test("红糖黑盒600：外供氢（惯例算原料）→ 黑盒", () => {
   const buildings = [
     { item_id: 2003, count: 455 }, { item_id: 2013, count: 92 }, { item_id: 2103, count: 1 }, { item_id: 2212, count: 2 }, { item_id: 2302, count: 40, recipe_ids: [17] }, { item_id: 2901, count: 60, recipe_ids: [18] }
   ];
-  // 单站 + 封闭 → 同时是一塔一物和黑盒
-  assert.deepEqual(detectSystemTags({ title: "红糖黑盒600/min", description: "", buildings }), ["yita_yiwu", "heihe"]);
+  // 单站 + 1 种主产物 + 封闭 → 同时是一塔一物和黑盒
+  assert.deepEqual(
+    detectSystemTags({
+      title: "红糖黑盒600/min",
+      description: "",
+      buildings,
+      items: [{ item_id: 6002, role: "main" }],
+    }),
+    ["yita_yiwu", "heihe"]
+  );
 });
 test("多站黑盒（绿糖黑盒600/min）→ 黑盒，多站不是一塔一物", () => {
   // 真实蓝图「绿糖黑盒600/min」的建筑构成 + 配方（解析器跑出来的）
@@ -128,14 +174,30 @@ test("三级增产剂5850（非黑盒）：外供钛合金/处理器 → 不算�
   const buildings = [
     { item_id: 2003, count: 1343 }, { item_id: 2011, count: 81 }, { item_id: 2012, count: 60 }, { item_id: 2013, count: 61 }, { item_id: 2014, count: 120 }, { item_id: 2104, count: 1 }, { item_id: 2201, count: 25 }, { item_id: 2313, count: 14 }, { item_id: 2318, count: 120, recipe_ids: [106, 107, 108] }
   ];
-  assert.deepEqual(detectSystemTags({ title: "三级增产剂5850（非黑盒）", description: "", buildings }), ["yita_yiwu"]);
+  assert.deepEqual(
+    detectSystemTags({
+      title: "三级增产剂5850（非黑盒）",
+      description: "",
+      buildings,
+      items: [{ item_id: 1143, role: "main" }],
+    }),
+    ["yita_yiwu"]
+  );
 });
 test("铁块《产量25K》单配方：原料进成品出但只有 1 个配方 → 不是黑盒（一塔一物）", () => {
   // 真实蓝图「铁块       《产量25K》」的建筑构成 + 配方（解析器跑出来的）
   const buildings = [
     { item_id: 1131, count: 1 }, { item_id: 2003, count: 2063 }, { item_id: 2013, count: 336 }, { item_id: 2040, count: 26 }, { item_id: 2104, count: 1 }, { item_id: 2201, count: 25 }, { item_id: 2313, count: 7 }, { item_id: 2315, count: 168, recipe_ids: [1] }
   ];
-  assert.deepEqual(detectSystemTags({ title: "铁块       《产量25K》", description: "", buildings }), ["yita_yiwu"]);
+  assert.deepEqual(
+    detectSystemTags({
+      title: "铁块       《产量25K》",
+      description: "",
+      buildings,
+      items: [{ item_id: 1101, role: "main" }],
+    }),
+    ["yita_yiwu"]
+  );
 });
 test("黑盒 + 仙术 + 一塔一物 可以同时命中，顺序按 SYSTEM_TAGS", () => {
   // 单站 + 2 个配方 + 封闭 → 一塔一物 + 黑盒；标题含仙术 → 仙术
@@ -147,13 +209,19 @@ test("黑盒 + 仙术 + 一塔一物 可以同时命中，顺序按 SYSTEM_TAGS"
       { item_id: 2104, count: 1 },
       { item_id: 2302, count: 10, recipe_ids: [1, 2] },
     ],
+    items: [{ item_id: 1101, role: "main" }],
   });
   assert.deepEqual(tags, ["xianshu", "yita_yiwu", "heihe"]);
 });
 
 test("黑盒：老数据没有 recipe_ids 字段 → 视为无配方，不判黑盒（不误判）", () => {
   assert.deepEqual(
-    detectSystemTags({ title: "任意", description: "", buildings: [{ item_id: 2104, count: 1 }, { item_id: 2302, count: 10 }] }),
+    detectSystemTags({
+      title: "任意",
+      description: "",
+      buildings: [{ item_id: 2104, count: 1 }, { item_id: 2302, count: 10 }],
+      items: [{ item_id: 1101, role: "main" }],
+    }),
     ["yita_yiwu"]
   );
 });

@@ -2,6 +2,7 @@ import type { ActionFunctionArgs, LoaderFunctionArgs } from "react-router";
 import { parseBlueprint } from "~/services/blueprint.server";
 import { ensureSystemTagRows, listTagDefs } from "~/services/tag.server";
 import { checkSameOrigin } from "~/utils/csrf.server";
+import { detectBlueprint, type ParsedBlueprintInput } from "~/utils/detect";
 import { errBadRequest, errInternalServer } from "~/utils/errcode";
 import { jsonData } from "~/utils/utils.server";
 import { json } from "~/utils/httputils";
@@ -38,8 +39,57 @@ export async function action({ request }: ActionFunctionArgs) {
       const url = new URL(request.url);
       const act = url.searchParams.get("action");
       if (act === "parse") {
-        const data = await jsonData<{ blueprint: string }>(request);
-        return await parseBlueprint(data.blueprint);
+        const data = await jsonData<{
+          blueprint: string;
+          title?: string;
+          description?: string;
+        }>(request);
+        const resp = await parseBlueprint(data.blueprint);
+        if (!resp.ok) {
+          return resp;
+        }
+        const text = await resp.text();
+        let body: Record<string, unknown>;
+        try {
+          body = JSON.parse(text);
+        } catch {
+          return new Response(text, {
+            status: resp.status,
+            headers: {
+              "content-type": resp.headers.get("content-type") || "application/json",
+            },
+          });
+        }
+        if (
+          !body ||
+          typeof body !== "object" ||
+          body.code !== 0 ||
+          !body.data ||
+          typeof body.data !== "object"
+        ) {
+          return new Response(text, {
+            status: resp.status,
+            headers: {
+              "content-type": resp.headers.get("content-type") || "application/json",
+            },
+          });
+        }
+        const parsed = body.data as Record<string, unknown>;
+        const detected = detectBlueprint({
+          title: data.title,
+          description: data.description,
+          parsed: parsed as ParsedBlueprintInput,
+        });
+        return json(
+          {
+            ...body,
+            data: {
+              ...parsed,
+              detected,
+            },
+          },
+          { status: resp.status }
+        );
       }
       if (act === "recipe_panel") {
         return await fetchRecipePanel();

@@ -75,12 +75,19 @@ const STATION_IDS = new Set([2103, 2104]);
 // 地基（纯装饰，不算生产建筑）
 const FOUNDATION_ID = 1131;
 
+export type SystemTagItem = {
+  item_id?: number;
+  role?: string | null;
+};
+
 export type SystemTagInput = {
   buildings: Pick<Building, "item_id" | "count" | "recipe_ids">[];
   title: string;
   description?: string | null;
   // 解析接口算的堆叠特征（可缺省：老数据没存）
   stack?: StackInfo | null;
+  // 解析接口算的物品分类（可缺省：老调用方不传时不判一塔一物）
+  items?: readonly SystemTagItem[] | null;
 };
 
 const XIANSHU_RE = /仙术/;
@@ -98,9 +105,19 @@ export const isXianshu = (input: Pick<SystemTagInput, "title" | "description" | 
 export const isHeihe = (input: Pick<SystemTagInput, "buildings">) =>
   isHeiheStruct({ buildings: input.buildings });
 
-// 一塔一物：恰好一个站，且除站以外还有别的建筑。
+// 一塔一物：恰好一个站、除站以外还有别的建筑，且恰好有一种主产物。
 // 注意 buildings 是解析接口的聚合格式（每种建筑一条，带 count），数个数要累加 count。
-export const isYitaYiwu = (input: Pick<SystemTagInput, "buildings">) => {
+// 老调用方未传 items 时不判一塔一物。
+export const isYitaYiwu = (input: Pick<SystemTagInput, "buildings" | "items">) => {
+  if (!input.items) return false;
+  let mainCount = 0;
+  for (const item of input.items) {
+    if (item.role === "main") {
+      mainCount += 1;
+    }
+  }
+  if (mainCount !== 1) return false;
+
   let stationCount = 0;
   let hasOther = false;
   for (const b of input.buildings) {
