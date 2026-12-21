@@ -1,6 +1,190 @@
 @layer theme, base, antd, components, utilities;
 @import "tailwindcss";
+@import "tw-animate-css";
+
+/* 深色由 <html> 或 <body> 上的 .dark 决定（root.tsx 目前放在 body） */
 @custom-variant dark (&:where(.dark, .dark *));
+
+/* 手机断点与画稿一致：821px 起是桌面，控件 36px；以下 44px */
+@theme {
+	--breakpoint-md: 821px;
+}
+
+/* 颜色只给统一的名字，页面和组件都不写具体色值 */
+@theme inline {
+	--font-body: "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei", "Noto Sans SC", system-ui, sans-serif;
+	--font-num: "DIN Alternate", "Bahnschrift", "DIN 2014", "Roboto Condensed", system-ui, sans-serif;
+	--font-heading: var(--font-body);
+
+	--color-background: var(--background);
+	--color-foreground: var(--foreground);
+	--color-card: var(--card);
+	--color-card-foreground: var(--card-foreground);
+	--color-popover: var(--popover);
+	--color-popover-foreground: var(--popover-foreground);
+	--color-primary: var(--primary);
+	--color-primary-hover: var(--primary-hover);
+	--color-primary-foreground: var(--primary-foreground);
+	--color-secondary: var(--secondary);
+	--color-secondary-foreground: var(--secondary-foreground);
+	--color-muted: var(--muted);
+	--color-muted-foreground: var(--muted-foreground);
+	--color-accent: var(--accent);
+	--color-accent-foreground: var(--accent-foreground);
+	--color-destructive: var(--destructive);
+	--color-border: var(--border);
+	--color-input: var(--input);
+	--color-ring: var(--ring);
+	--color-warning: var(--warning);
+	--color-success: var(--success);
+
+	--radius-sm: calc(var(--radius) * 0.6);
+	--radius-md: calc(var(--radius) * 0.8);
+	--radius-lg: var(--radius);
+	--radius-xl: calc(var(--radius) * 1.4);
+	--radius-2xl: calc(var(--radius) * 1.8);
+	--radius-3xl: calc(var(--radius) * 2.2);
+	--radius-4xl: calc(var(--radius) * 2.6);
+}
+
+/* 浅色与深色是同一组名字、同一色相；深色值取自 3D 预览工具 */
+:root {
+	--background: #E8EEF5;
+	--foreground: #13233A;
+	--card: #FFFFFF;
+	--card-foreground: #13233A;
+	--popover: #FFFFFF;
+	--popover-foreground: #13233A;
+	--primary: #0A69A3;
+	--primary-hover: #085C8F;
+	--primary-foreground: #FFFFFF;
+	--secondary: #D3E8F6;
+	--secondary-foreground: #13233A;
+	--muted: #DCE6F0;
+	--muted-foreground: #4D627B;
+	--accent: #D3E8F6;
+	--accent-foreground: #13233A;
+	--destructive: #B3372A;
+	--border: #C6D3E1;
+	--input: #90A5BC;
+	--ring: #0A69A3;
+	--warning: #8A5316;
+	--success: #1E7A4B;
+	color-scheme: light;
+}
+
+.dark {
+	--background: #0E1726;
+	--foreground: #DCE8F5;
+	--card: #121E30;
+	--card-foreground: #DCE8F5;
+	--popover: #121E30;
+	--popover-foreground: #DCE8F5;
+	--primary: #7FD8FF;
+	--primary-hover: #A3E2FF;
+	--primary-foreground: #06233A;
+	--secondary: #17344D;
+	--secondary-foreground: #DCE8F5;
+	--muted: #192940;
+	--muted-foreground: #93A8C0;
+	--accent: #17344D;
+	--accent-foreground: #DCE8F5;
+	--destructive: #FF8F82;
+	--border: #2A3F5C;
+	--input: #3B5578;
+	--ring: #7FD8FF;
+	--warning: #E3A263;
+	--success: #7FD9A8;
+	color-scheme: dark;
+}
+
+:root {
+	--radius: 0.5rem;
+}
+
+@utility no-scrollbar {
+	-ms-overflow-style: none;
+	scrollbar-width: none;
+
+	&::-webkit-scrollbar {
+		display: none;
+	}
+}
+
+@layer base {
+	/* 这套基础样式只作用于新组件（data-slot）和 .ui-root 之内。
+	   旧版 antd 页面里不写颜色的 border 用的是文字色，全局改掉会变样。 */
+	[data-slot],
+	[data-slot] *,
+	.ui-root,
+	.ui-root * {
+		@apply border-border outline-ring/50;
+	}
+
+	[data-slot],
+	.ui-root {
+		font-family: var(--font-body);
+		color-scheme: light;
+	}
+
+	.dark [data-slot],
+	.dark .ui-root {
+		color-scheme: dark;
+	}
+
+	.ui-root {
+		@apply bg-background text-foreground;
+	}
+
+	.ui-root button:not(:disabled),
+	.ui-root [role="button"]:not(:disabled) {
+		cursor: pointer;
+	}
+
+	/* 系统要求减少动态效果时不播放动画；留 0.01ms 是为了让动画结束事件照常触发 */
+	@media (prefers-reduced-motion: reduce) {
+		*,
+		::before,
+		::after {
+			animation-duration: 0.01ms !important;
+			animation-iteration-count: 1 !important;
+			transition-duration: 0.01ms !important;
+			scroll-behavior: auto !important;
+		}
+	}
+}
+
+/* 旧版 antd 还在时，它的全局 a 颜色写在 antd 层里，会把新组件里渲染成 <a> 的链接染成链接色。
+   同一层里用更高的优先级让新页面和新弹层里的链接跟随文字色；要主色时再写 text-primary（utilities 层在后，仍然生效）。 */
+@layer antd {
+	.ui-root.ui-root a,
+	[data-slot][data-slot] a {
+		color: inherit;
+	}
+}
+
+/* /ui 检查页：不显示旧版 antd 的顶栏、公告和页脚，否则量不出组件自身的溢出 */
+/* sonner 把自己的字体写在层外，这里也只能写在层外才盖得住 */
+[data-sonner-toaster] {
+	font-family: var(--font-body);
+	color-scheme: light;
+}
+
+.dark [data-sonner-toaster] {
+	color-scheme: dark;
+}
+
+body.ui-check > .ant-alert,
+body.ui-check .ant-layout-header,
+body.ui-check .ant-layout-footer {
+	display: none;
+}
+
+body.ui-check .ant-layout-content {
+	width: 100%;
+	margin: 0;
+	padding: 0;
+}
 
 body.dark {
 	background: #000;

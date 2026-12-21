@@ -24,6 +24,7 @@ export default [
     route("login", "routes/$lng.login.tsx"),
     route("register", "routes/$lng.register.tsx"),
     route("tools", "routes/$lng.tools.tsx"),
+    route("ui", "routes/ui.tsx"),
     route("user/edit", "routes/$lng.user.edit.tsx"),
     route("user/:uid?", "routes/$lng.user.($uid).tsx", [
       index("routes/$lng.user.($uid)._index.tsx"),
