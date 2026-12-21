@@ -211,6 +211,19 @@ body.dark {
 	list-style: decimal;
 }
 
+/* 用户写的一级标题不能比页面标题还大 */
+.viewer.markdown-body h1 {
+	font-size: 1.3em;
+}
+
+.viewer.markdown-body h2 {
+	font-size: 1.2em;
+}
+
+.viewer.markdown-body h3 {
+	font-size: 1.1em;
+}
+
 .viewer.markdown-body a {
 	color: var(--primary);
 	text-decoration: underline;
