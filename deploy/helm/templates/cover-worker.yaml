@@ -1,0 +1,99 @@
+{{- if .Values.coverWorker.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "scriptcat-list-frontend.fullname" . }}-cover-worker
+  labels:
+    helm.sh/chart: {{ include "scriptcat-list-frontend.chart" . }}
+    app.kubernetes.io/name: {{ include "scriptcat-list-frontend.name" . }}-cover-worker
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/component: cover-worker
+    {{- if .Chart.AppVersion }}
+    app.kubernetes.io/version: {{ .Chart.AppVersion | quote }}
+    {{- end }}
+    app.kubernetes.io/managed-by: {{ .Release.Service }}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: {{ include "scriptcat-list-frontend.name" . }}-cover-worker
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/component: cover-worker
+  template:
+    metadata:
+      {{- with .Values.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      labels:
+        app.kubernetes.io/name: {{ include "scriptcat-list-frontend.name" . }}-cover-worker
+        app.kubernetes.io/instance: {{ .Release.Name }}
+        app.kubernetes.io/component: cover-worker
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      serviceAccountName: {{ include "scriptcat-list-frontend.serviceAccountName" . }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      volumes:
+        {{- if .Values.persistence.enabled }}
+        - name: oss-data
+          persistentVolumeClaim:
+            claimName: {{ .Values.persistence.existingClaim }}
+        {{- end }}
+        - name: dshm
+          emptyDir:
+            medium: Memory
+            sizeLimit: {{ .Values.coverWorker.shmSizeLimit | default "512Mi" }}
+      # 单张渲染最长 240 秒，留够时间让正在画的那张收尾
+      terminationGracePeriodSeconds: 270
+      containers:
+        - name: cover-worker
+          {{- if .Values.coverWorker.backfill }}
+          args: ["node", "scripts/cover-worker.ts", "--backfill"]
+          {{- end }}
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          image: "{{ .Values.coverWorker.image.repository | default .Values.image.repository }}:{{ .Values.coverWorker.image.tag | default (printf "%s-cover-worker" (.Values.image.tag | default .Chart.AppVersion)) }}"
+          imagePullPolicy: {{ .Values.coverWorker.image.pullPolicy | default .Values.image.pullPolicy }}
+          volumeMounts:
+            {{- if .Values.persistence.enabled }}
+            - mountPath: {{ .Values.persistence.mountPath }}
+              name: oss-data
+            {{- end }}
+            - mountPath: /dev/shm
+              name: dshm
+          resources:
+            {{- toYaml .Values.coverWorker.resources | nindent 12 }}
+          env:
+            - name: EDITOR_URL
+              value: {{ .Values.coverWorker.editorUrl | quote }}
+            - name: STORAGE_ROOT
+              value: {{ .Values.persistence.mountPath | quote }}
+            {{- with .Values.env }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+            {{- with .Values.coverWorker.env }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          {{- with .Values.envFrom }}
+          envFrom:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+      {{- with (.Values.coverWorker.nodeSelector | default .Values.nodeSelector) }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with (.Values.coverWorker.affinity | default .Values.affinity) }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with (.Values.coverWorker.tolerations | default .Values.tolerations) }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- end }}

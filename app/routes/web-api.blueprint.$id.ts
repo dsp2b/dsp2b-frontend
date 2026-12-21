@@ -101,16 +101,9 @@ export async function action({ request, params }: ActionFunctionArgs) {
       if (!blueprint || blueprint.user_id != user.id) {
         return errNotFound(request, ErrBuleprint.NotFound);
       }
-      await prisma.$transaction(async (tx) => {
-        const collections = await tx.blueprint_collection.findMany({
-          where: {
-            blueprint_id: blueprint.id,
-          },
-        });
-        collections.forEach((val) => {
-          notifyCollectionUpdate(val.collection_id);
-        });
-        await deleteBlueprint(tx, blueprint);
+      const collectionIds = await deleteBlueprint(blueprint);
+      collectionIds.forEach((cid) => {
+        notifyCollectionUpdate(cid);
       });
       return success();
     }

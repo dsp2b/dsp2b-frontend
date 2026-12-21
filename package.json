@@ -14,6 +14,7 @@
     "migrate": "prisma db push",
     "generate": "prisma generate",
     "backfill": "node scripts/backfill-blueprint.ts",
+    "cover-worker": "node scripts/cover-worker.ts",
     "crowdin": "crowdin"
   },
   "dependencies": {
@@ -46,6 +47,7 @@
     "lucide-react": "^1.94.0",
     "marked": "^18.4.1",
     "nodemailer": "^10.6.0",
+    "playwright-core": "1.66.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-i18next": "^18.0.3",

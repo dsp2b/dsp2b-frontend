@@ -21,11 +21,12 @@ import {
   parseListQuery,
 } from "~/utils/list-query";
 import { coverSources, type CoverSource } from "~/utils/cover";
+import { enqueueCover, hashBlueprintCode, removeCover } from "~/utils/cover-queue";
 import { layoutUrls } from "~/utils/storage.server";
 import { pickMainBuildingFromList } from "~/utils/card-summary";
 
 export const PAGE_SIZE = 40;
-export { OUTPUT_PRODUCT_WHERE };
+export { OUTPUT_PRODUCT_WHERE, enqueueCover, hashBlueprintCode, removeCover };
 
 export type IconInfo = {
   ItemID: number;
@@ -654,7 +655,7 @@ export class BlueprintSvc {
   }
 }
 
-export async function deleteBlueprint(
+export async function deleteBlueprintInTx(
   tx: Prisma.TransactionClient,
   bp: blueprint
 ) {
@@ -683,4 +684,22 @@ export async function deleteBlueprint(
       id: bp.id,
     },
   });
+}
+
+export async function deleteBlueprint(bp: blueprint): Promise<string[]> {
+  const collectionIds = await prisma.$transaction(async (tx) => {
+    const collections = await tx.blueprint_collection.findMany({
+      where: {
+        blueprint_id: bp.id,
+      },
+      select: {
+        collection_id: true,
+      },
+    });
+    await deleteBlueprintInTx(tx, bp);
+    return collections.map((val) => val.collection_id);
+  });
+  // 事务提交成功后再删除布局图与队列任务，避免回滚时误删文件
+  await removeCover(bp.id);
+  return collectionIds;
 }

@@ -2,7 +2,7 @@ import type { ActionFunctionArgs } from "react-router";
 import { ErrCollection, ErrUser } from "~/code/user";
 import prisma from "~/db.server";
 import { authenticator } from "~/services/auth.server";
-import { deleteBlueprint } from "~/services/blueprint.server";
+import { deleteBlueprintInTx, removeCover } from "~/services/blueprint.server";
 import { collectionLike } from "~/services/collection.server";
 import { checkSameOrigin } from "~/utils/csrf.server";
 import { errBadRequest, errNotFound } from "~/utils/errcode";
@@ -33,6 +33,7 @@ export async function action({ request, params }: ActionFunctionArgs) {
       return errNotFound(request, ErrCollection.NotFound);
     }
     const url = new URL(request.url);
+    const deletedBlueprintIds: string[] = [];
     await prisma.$transaction(
       async (tx) => {
         if (url.searchParams.get("delete_blueprint") == "true") {
@@ -48,7 +49,10 @@ export async function action({ request, params }: ActionFunctionArgs) {
             },
           });
           await Promise.all(
-            list.map((val) => deleteBlueprint(tx, val.blueprint).then(() => true))
+            list.map((val) => {
+              deletedBlueprintIds.push(val.blueprint.id);
+              return deleteBlueprintInTx(tx, val.blueprint).then(() => true);
+            })
           );
         }
         await tx.blueprint_collection.deleteMany({
@@ -70,6 +74,9 @@ export async function action({ request, params }: ActionFunctionArgs) {
         maxWait: 10000,
       }
     );
+    if (deletedBlueprintIds.length > 0) {
+      await Promise.all(deletedBlueprintIds.map((bid) => removeCover(bid)));
+    }
     // 删除后通知原上级重建下载包
     if (oldCollection.parent_id) {
       notifyCollectionUpdate(oldCollection.parent_id);

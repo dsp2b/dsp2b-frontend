@@ -109,3 +109,26 @@ nodeSelector: {}
 tolerations: []
 
 affinity: {}
+
+# 布局图渲染 Worker（单副本 Recreate，独立标签避免被网站 Service/HPA 选中）
+coverWorker:
+  enabled: true
+  image:
+    repository: dsp2b/dsp2b-frontend
+    pullPolicy: IfNotPresent
+    tag: ''
+  # 给没有布局图的旧蓝图逐张补图；进度写在 /data/cover-jobs，重启后接着补，新任务优先
+  backfill: false
+  editorUrl: 'https://dsp2b.github.io/dsp_blueprint_editor/'
+  shmSizeLimit: 512Mi
+  resources:
+    requests:
+      cpu: 500m
+      memory: 512Mi
+    limits:
+      cpu: 2000m
+      memory: 2Gi
+  env: []
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
