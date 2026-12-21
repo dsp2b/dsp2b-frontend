@@ -41,8 +41,31 @@ export function detectLocaleFromHeader(acceptLanguage: string | null): string | 
   return null;
 }
 
+function localeOfPath(pathname: string): string | null {
+  const segment = pathname.split("/")[1]?.replace(/\.data$/, "").toLowerCase();
+  return i18n.supportedLngs.find((l) => l.toLowerCase() === segment) ?? null;
+}
+
+// 文字跟随当前页面的语言，而不是浏览器语言：先看请求地址；接口地址里没有语言，
+// 再看是从哪个页面发起的（同站 Referer）
+export function detectLocaleFromPage(request: Request): string | null {
+  const url = new URL(request.url);
+  const fromUrl = localeOfPath(url.pathname);
+  if (fromUrl) return fromUrl;
+  try {
+    const from = new URL(request.headers.get("Referer") ?? "");
+    const host = request.headers.get("Host") ?? url.host;
+    return from.host === host ? localeOfPath(from.pathname) : null;
+  } catch {
+    return null;
+  }
+}
+
 const i18nextServer = {
   async getLocale(request: Request): Promise<string> {
+    const fromPage = detectLocaleFromPage(request);
+    if (fromPage) return fromPage;
+
     const cookieLocale = await langCookie.parse(request.headers.get("Cookie"));
     const fromCookie = matchSupportedLocale(
       typeof cookieLocale === "string" ? cookieLocale : null

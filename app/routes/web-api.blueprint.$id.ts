@@ -18,6 +18,8 @@ import {
 } from "~/utils/errcode";
 import { json, success } from "~/utils/httputils";
 import { jsonData, notifyCollectionUpdate } from "~/utils/utils.server";
+import i18next from "~/i18next.server";
+import { validateReplaceBody } from "~/utils/replace";
 
 export async function loader({ request, params }: LoaderFunctionArgs) {
   const id = params["id"];
@@ -128,16 +130,62 @@ export async function action({ request, params }: ActionFunctionArgs) {
       }
       switch (data.action) {
         case "replace": {
-          const resp = await fetch(
-            process.env.RPC_URL + "/blueprint/" + id + "/replace",
-            {
-              method: "POST",
-              body: JSON.stringify(data),
-              headers: {
-                "Content-Type": "application/json",
-              },
-            }
-          );
+          const t = await i18next.getFixedT(request, "replace");
+          const validation = validateReplaceBody(data);
+          if (!validation.ok) {
+            return json(
+              { code: 400, msg: t("error_invalid_body") },
+              { status: 400 }
+            );
+          }
+          let resp: Response;
+          try {
+            resp = await fetch(
+              process.env.RPC_URL + "/blueprint/" + id + "/replace",
+              {
+                method: "POST",
+                body: JSON.stringify({
+                  building: validation.building,
+                  recipe: validation.recipe,
+                }),
+                headers: {
+                  "Content-Type": "application/json",
+                },
+              }
+            );
+          } catch (e) {
+            console.error(e);
+            return json(
+              { code: 502, msg: t("error_service_unreachable") },
+              { status: 502 }
+            );
+          }
+          let body: unknown = null;
+          try {
+            body = await resp.json();
+          } catch {
+            body = null;
+          }
+          const result =
+            body && typeof body === "object"
+              ? (body as { code?: unknown; data?: unknown })
+              : null;
+          const payload =
+            result?.data && typeof result.data === "object"
+              ? (result.data as { blueprint?: unknown })
+              : null;
+          const code = payload?.blueprint;
+          if (
+            resp.status !== 200 ||
+            result?.code !== 0 ||
+            typeof code !== "string" ||
+            code.length === 0
+          ) {
+            return json(
+              { code: 502, msg: t("error_service_failed") },
+              { status: 502 }
+            );
+          }
           await prisma.blueprint.update({
             where: { id: blueprint.id },
             data: {
@@ -146,7 +194,11 @@ export async function action({ request, params }: ActionFunctionArgs) {
               },
             },
           });
-          return resp;
+          return json({
+            code: 0,
+            msg: "success",
+            data: { blueprint: code },
+          });
         }
         case "like":
           return postLike(request, blueprint, data.like);
