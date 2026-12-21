@@ -66,6 +66,20 @@ test("zh-CN 与 en 的语言文件一一对应，每个文件的键完全一致"
   }
 });
 
+test("英文语言文件不混入中文字符", () => {
+  const cjkRe = /[\u4e00-\u9fff]/;
+  const offenders: string[] = [];
+  for (const file of namespaceFiles("en")) {
+    const dict = loadNamespace("en", file) as Record<string, unknown>;
+    for (const [key, val] of Object.entries(dict)) {
+      if (typeof val === "string" && cjkRe.test(val)) {
+        offenders.push(`en/${file}:${key} = ${val}`);
+      }
+    }
+  }
+  assert.deepEqual(offenders, [], `英文语言文件仍包含中文：\n${offenders.join("\n")}`);
+});
+
 // 组件里通过 t("...") 取的键；只认 ui 命名空间
 function translationKeys(file: string): string[] {
   const source = readFileSync(file, "utf8");

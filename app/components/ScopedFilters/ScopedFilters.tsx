@@ -35,11 +35,13 @@ import type { ListQuery, ListSort } from "~/utils/list-query";
 
 const MAX_VISIBLE_ITEMS = 24;
 
-function flattenTreeCounts(nodes: readonly FacetTreeNode[]): Map<string, number> {
-  const map = new Map<string, number>();
+function flattenTreeNodes(
+  nodes: readonly FacetTreeNode[]
+): Map<string, FacetTreeNode> {
+  const map = new Map<string, FacetTreeNode>();
   const walk = (list: readonly FacetTreeNode[]) => {
     for (const n of list) {
-      map.set(n.id, n.count);
+      map.set(n.id, n);
       walk(n.children);
     }
   };
@@ -416,14 +418,14 @@ export function ScopedFilters({
     facets.purposes.length > 1 ||
     facets.traits.length > 0;
 
-  const treeCountMap = useMemo(
-    () => flattenTreeCounts(facets.tree),
+  const treeNodeMap = useMemo(
+    () => flattenTreeNodes(facets.tree),
     [facets.tree]
   );
 
   const currentFolderCount =
     (facets.currentCollectionId
-      ? treeCountMap.get(facets.currentCollectionId)
+      ? treeNodeMap.get(facets.currentCollectionId)?.count
       : undefined) ?? facets.matchedTotal;
 
   const liveCountLabel = isLoading
@@ -446,8 +448,10 @@ export function ScopedFilters({
         className="mb-3 flex flex-wrap items-center gap-1.5 text-sm text-muted-foreground"
       >
         {facets.ancestors.map((anc) => {
-          const ancCount = treeCountMap.get(anc.id) ?? 0;
-          const href = collectionLinkTarget(anc.id, ancCount, query, locale);
+          const ancNode = treeNodeMap.get(anc.id);
+          const href = ancNode
+            ? collectionLinkTarget(ancNode, query, locale)
+            : `/${locale}/collection/${anc.id}`;
           return (
             <span key={anc.id} className="inline-flex items-center gap-1.5">
               <Link

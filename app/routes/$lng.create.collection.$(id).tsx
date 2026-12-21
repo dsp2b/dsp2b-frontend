@@ -8,7 +8,6 @@ import {
   type ActionFunction,
   type LoaderFunction,
   type MetaFunction,
-  redirect,
 } from "react-router";
 import { ArrowLeftIcon } from "lucide-react";
 import { collection } from "@prisma/client";
@@ -22,6 +21,7 @@ import { jsonData, notifyCollectionUpdate } from "~/utils/utils.server";
 import { LimitSvc } from "~/services/limit.server";
 import i18next from "~/i18next.server";
 import { getLocale, useLocale } from "~/utils/i18n";
+import { buildLoginUrl } from "~/utils/return-to";
 
 import { collectionTree } from "~/services/collection.server";
 import {
@@ -83,7 +83,7 @@ function mapCollectionInputError(error: CollectionInputError): number {
 export const action: ActionFunction = async ({ request, params }) => {
   const user = await authenticator.isAuthenticated(request);
   if (!user) {
-    return redirect("/login");
+    return errBadRequest(request, ErrUser.UserNotLogin);
   }
   const id = params["id"];
   let oldCollection: collection | null = null;
@@ -215,9 +215,10 @@ export const meta: MetaFunction = ({ loaderData: rawData }) => {
 };
 
 export const loader: LoaderFunction = async ({ request, params }) => {
-  const uLocale = "/" + getLocale(request);
+  const lng = getLocale(request);
+  const url = new URL(request.url);
   const user = await authenticator.isAuthenticated(request, {
-    failureRedirect: uLocale + "/login",
+    failureRedirect: buildLoginUrl(lng, `${url.pathname}${url.search}`),
   });
   const id = params.id;
   let collection: collection | null = null;

@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import {
   buildAuthModeUrl,
   buildLoginUrl,
@@ -228,4 +229,18 @@ test("lastAuthMethod 仅保存登录方式，拒绝无关值", () => {
 test("safeReturnTo 保留含百分号的搜索条件", () => {
   assert.equal(safeReturnTo("/zh-CN?keyword=100%25"), "/zh-CN?keyword=100%25");
   assert.equal(safeReturnTo("/zh-CN?keyword=%"), null);
+});
+
+test("需要登录的页面跳转登录页时都带上 return_to，首页空态发布按钮走弹窗登录", () => {
+  const createCollection = readFileSync(
+    "app/routes/$lng.create.collection.$(id).tsx",
+    "utf8"
+  );
+  assert.match(createCollection, /\bbuildLoginUrl\b/);
+
+  const blueprintResults = readFileSync(
+    "app/components/BlueprintList/BlueprintResults.tsx",
+    "utf8"
+  );
+  assert.match(blueprintResults, /\bPublishButton\b/);
 });

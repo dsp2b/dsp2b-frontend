@@ -1,5 +1,6 @@
 import { SYSTEM_TAG_KEYS } from "./blueprint-tag.ts";
 import {
+  defaultSortForScope,
   VALID_PURPOSES,
   type ListPurpose,
   type ListQuery,
@@ -50,6 +51,13 @@ export interface FacetTraitCount {
   count: number;
 }
 
+export interface FacetNodeRetention {
+  items: number[];
+  purpose: ListPurpose | null;
+  traits: string[];
+  keyword: string;
+}
+
 export interface FacetTreeNode {
   id: string;
   title: string;
@@ -58,6 +66,8 @@ export interface FacetTreeNode {
   count: number;
   /** 该目录（含可见下级）未筛选时的总蓝图数 */
   total: number;
+  /** 切换到该目录时，逐项检查后仍在新目录里有对应内容的已选条件 */
+  retained: FacetNodeRetention;
   children: FacetTreeNode[];
 }
 
@@ -497,6 +507,10 @@ export function computeScopedFacets(params: {
 
   const nodeTotal = new Map<string, number>();
   const nodeCount = new Map<string, number>();
+  const nodeHasItems = new Map<string, Set<number>>();
+  const nodeHasPurpose = new Set<string>();
+  const nodeHasTraits = new Map<string, Set<string>>();
+  const nodeHasKeyword = new Set<string>();
 
   if (knownTreeNodes.size > 0) {
     for (const bp of prepared) {
@@ -510,16 +524,45 @@ export function computeScopedFacets(params: {
       }
       if (covered.size === 0) continue;
 
-      const matched =
-        matchesKeyword(bp) &&
-        matchesItems(bp) &&
-        matchesPurpose(bp) &&
-        matchesTraits(bp);
+      const okKw = matchesKeyword(bp);
+      const okItems = matchesItems(bp);
+      const okPurpose = matchesPurpose(bp);
+      const okTraits = matchesTraits(bp);
+      const matched = okKw && okItems && okPurpose && okTraits;
+
+      const matchedItems = hasItems
+        ? query.items.filter((id) => bp.tagsIdSet.has(id))
+        : [];
+      const matchedTraits = hasTraits
+        ? query.traits.filter((t) => bp.tagSet.has(t))
+        : [];
 
       for (const nid of covered) {
         nodeTotal.set(nid, (nodeTotal.get(nid) ?? 0) + 1);
         if (matched) {
           nodeCount.set(nid, (nodeCount.get(nid) ?? 0) + 1);
+        }
+        if (matchedItems.length > 0) {
+          let set = nodeHasItems.get(nid);
+          if (!set) {
+            set = new Set<number>();
+            nodeHasItems.set(nid, set);
+          }
+          for (const id of matchedItems) set.add(id);
+        }
+        if (hasPurpose && bp.purpose === query.purpose) {
+          nodeHasPurpose.add(nid);
+        }
+        if (matchedTraits.length > 0) {
+          let set = nodeHasTraits.get(nid);
+          if (!set) {
+            set = new Set<string>();
+            nodeHasTraits.set(nid, set);
+          }
+          for (const t of matchedTraits) set.add(t);
+        }
+        if (kw && okKw) {
+          nodeHasKeyword.add(nid);
         }
       }
     }
@@ -532,6 +575,15 @@ export function computeScopedFacets(params: {
       isPublic: node.isPublic,
       count: nodeCount.get(node.id) ?? 0,
       total: nodeTotal.get(node.id) ?? 0,
+      retained: {
+        items: query.items.filter((id) => nodeHasItems.get(node.id)?.has(id)),
+        purpose:
+          query.purpose !== null && nodeHasPurpose.has(node.id)
+            ? query.purpose
+            : null,
+        traits: query.traits.filter((t) => nodeHasTraits.get(node.id)?.has(t)),
+        keyword: kw && nodeHasKeyword.has(node.id) ? query.keyword : "",
+      },
       children: mapFacetTree(node.children),
     }));
 
@@ -569,5 +621,33 @@ export function computeScopedFacets(params: {
     items,
     purposes,
     traits,
+  };
+}
+
+/**
+ * 切换目录时逐项保留新目录里还有对应内容的条件，去掉没有对应内容的条件；
+ * 产物条件被清空且当前为产量排序时，恢复蓝图集默认排序。
+ */
+export function retainedQueryForNode(
+  node: Pick<FacetTreeNode, "count" | "retained">,
+  query: ListQuery
+): ListQuery {
+  if (node.count > 0) {
+    return { ...query, page: 1, root: true };
+  }
+  const nextItems = node.retained.items;
+  const nextSort =
+    nextItems.length === 0 && query.sort === "product_sort"
+      ? defaultSortForScope("collection")
+      : query.sort;
+  return {
+    items: nextItems,
+    purpose: node.retained.purpose,
+    traits: node.retained.traits,
+    keyword: node.retained.keyword,
+    sort: nextSort,
+    view: query.view,
+    page: 1,
+    root: true,
   };
 }

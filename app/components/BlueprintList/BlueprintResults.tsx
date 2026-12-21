@@ -1,3 +1,4 @@
+import { useContext } from "react";
 import {
   Link,
   useLocation,
@@ -18,7 +19,9 @@ import {
 import { BlueprintCard, SYSTEM_TRAIT_KEYS } from "~/components/BlueprintCard";
 import { TraitIcon } from "~/components/BlueprintCard/TraitIcon";
 import { ItemIcon } from "~/components/ItemIcon";
+import { PublishButton } from "~/components/layout/account";
 import { Button } from "~/components/ui/button";
+import { UserContext } from "~/context-manager";
 import {
   Empty,
   EmptyContent,
@@ -155,6 +158,7 @@ export function BlueprintResults({
   const navigate = useNavigate();
   const navigation = useNavigation();
   const revalidator = useRevalidator();
+  const { user } = useContext(UserContext);
 
   const { query, list, total, currentPage, totalPages } = data;
   // 只有列表自己换条件或翻页时显示占位；点进详情等其他页面时保持原样
@@ -472,12 +476,7 @@ export function BlueprintResults({
               </Button>
             )}
             {scope === "home" && (
-              <Button
-                nativeButton={false}
-                render={<Link to={`/${locale}/create/blueprint`} />}
-              >
-                {t("publish_blueprint")}
-              </Button>
+              <PublishButton locale={locale} isLoggedIn={Boolean(user)} />
             )}
           </EmptyContent>
         </Empty>

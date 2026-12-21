@@ -6,6 +6,7 @@ import {
   computePrivateExcludedCount,
   computeScopedFacets,
   publicDownloadScopeIds,
+  retainedQueryForNode,
   scopeIds,
   type RawCollectionNode,
   type ScopeBlueprintInput,
@@ -238,4 +239,73 @@ test("无下级且蓝图少于 20 张时 showPanel 为 false；达到 20 张时�
     query: parseListQuery("", "collection"),
   });
   assert.equal(large.showPanel, true);
+});
+
+test("切换目录时逐项保留新目录里还有对应内容的条件，只去掉没有对应内容的条件", () => {
+  const cols: RawCollectionNode[] = [
+    { id: "root", title: "总集", parent_id: null, public: 1 },
+    { id: "dir-a", title: "目录甲", parent_id: "root", public: 1 },
+    { id: "dir-b", title: "目录乙", parent_id: "root", public: 1 },
+  ];
+  const tree = buildVisibleTree(cols, { isOwner: false, focusId: "root" });
+  const bps: ScopeBlueprintInput[] = [
+    {
+      id: "bp-a",
+      title: "铁块仙术线",
+      purpose: "production",
+      tagsId: [1101],
+      tag: ["xianshu"],
+      collectionIds: ["dir-a"],
+    },
+    {
+      id: "bp-b",
+      title: "普通铁块线",
+      purpose: "production",
+      tagsId: [1101],
+      tag: [],
+      collectionIds: ["dir-b"],
+    },
+  ];
+
+  // 当前在目录甲，选中产物 1101 + 特点 xianshu + 关键词“铁块”
+  // 目录乙里有 1101 和“铁块”，但没有 xianshu（组合数为 0）
+  const q = parseListQuery(
+    "tags=1101&tag=xianshu&keyword=铁块&sort=product_sort&view=compare",
+    "collection"
+  );
+  const facets = computeScopedFacets({
+    tree,
+    currentCollectionId: "dir-a",
+    rootOnly: false,
+    blueprints: bps,
+    query: q,
+  });
+
+  const dirB = facets.tree[0].children.find((n) => n.id === "dir-b")!;
+  assert.equal(dirB.count, 0);
+
+  const next = retainedQueryForNode(dirB, q);
+  assert.deepEqual(next.items, [1101]);
+  assert.deepEqual(next.traits, []);
+  assert.equal(next.keyword, "铁块");
+  assert.equal(next.sort, "product_sort");
+  assert.equal(next.view, "compare");
+
+  // 若新目录里没有选中产物，去掉该产物并把 product_sort 恢复为默认按标题排序
+  const qMissingItem = parseListQuery(
+    "tags=1104&purpose=production&sort=product_sort",
+    "collection"
+  );
+  const facets2 = computeScopedFacets({
+    tree,
+    currentCollectionId: "dir-a",
+    rootOnly: false,
+    blueprints: bps,
+    query: qMissingItem,
+  });
+  const dirB2 = facets2.tree[0].children.find((n) => n.id === "dir-b")!;
+  const next2 = retainedQueryForNode(dirB2, qMissingItem);
+  assert.deepEqual(next2.items, []);
+  assert.equal(next2.purpose, "production");
+  assert.equal(next2.sort, "title");
 });

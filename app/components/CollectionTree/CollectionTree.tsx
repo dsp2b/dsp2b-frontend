@@ -5,44 +5,23 @@ import { ChevronRight, Lock } from "lucide-react";
 import { cn } from "cn";
 
 import { formatCount } from "~/utils/card-summary";
-import type { AncestorItem, FacetTreeNode } from "~/utils/collection-scope";
-import { useLocale } from "~/utils/i18n";
 import {
-  defaultSortForScope,
-  toSearch,
-  type ListQuery,
-} from "~/utils/list-query";
+  retainedQueryForNode,
+  type AncestorItem,
+  type FacetTreeNode,
+} from "~/utils/collection-scope";
+import { useLocale } from "~/utils/i18n";
+import { toSearch, type ListQuery } from "~/utils/list-query";
 
 const MAX_VISIBLE_SIBLINGS = 10;
 
 export function collectionLinkTarget(
-  nodeId: string,
-  nodeCount: number,
+  node: Pick<FacetTreeNode, "id" | "count" | "retained">,
   query: ListQuery,
   locale: string
 ): string {
-  const base = `/${locale}/collection/${nodeId}`;
-  if (nodeCount > 0) {
-    const search = toSearch({ ...query, page: 1, root: true }, "collection");
-    return `${base}${search}`;
-  }
-  // 目标目录在当前条件下没有匹配时去掉筛选条件，保留视图与非产量排序，避免空白页闪烁
-  const search = toSearch(
-    {
-      items: [],
-      purpose: null,
-      traits: [],
-      keyword: "",
-      sort:
-        query.sort === "product_sort"
-          ? defaultSortForScope("collection")
-          : query.sort,
-      view: query.view,
-      page: 1,
-      root: true,
-    },
-    "collection"
-  );
+  const base = `/${locale}/collection/${node.id}`;
+  const search = toSearch(retainedQueryForNode(node, query), "collection");
   return `${base}${search}`;
 }
 
@@ -233,7 +212,7 @@ export function CollectionTree({
           const hasChildren = node.children.length > 0;
           const isExpanded = hasChildren && expandedIds.has(node.id);
           const isCurrent = node.id === currentId;
-          const href = collectionLinkTarget(node.id, node.count, query, locale);
+          const href = collectionLinkTarget(node, query, locale);
 
           return (
             <li
