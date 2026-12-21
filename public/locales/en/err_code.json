@@ -42,5 +42,18 @@
   "2009": "At most 10 tags",
   "2010": "Invalid tag name (1-20 characters)",
   "2011": "Only JPG, PNG and GIF are supported. Choose another file.",
-  "2012": "The image is over 4 MB. Make it smaller and upload again."
+  "2012": "The image is over 4 MB. Make it smaller and upload again.",
+  "2013": "Enter the blueprint code",
+  "2014": "Blueprint code must be 16 MB or smaller",
+  "2015": "Invalid image key. Please upload again.",
+  "2016": "Invalid purpose",
+  "2017": "Invalid trait",
+  "2018": "At most 200 items",
+  "2019": "Contains an unknown item",
+  "2020": "Invalid item type",
+  "2021": "Rate must be a non-negative number",
+  "2022": "Duplicate item with the same type",
+  "2023": "Blueprint parser is temporarily unavailable. Try again later.",
+  "2024": "This blueprint was modified elsewhere. Refresh and try again.",
+  "2025": "Invalid cover option"
 }

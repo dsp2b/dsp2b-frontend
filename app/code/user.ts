@@ -39,6 +39,19 @@ export enum ErrBuleprint {
   UserTagInvalid,
   PicTypeInvalid,
   PicTooLarge,
+  BlueprintCodeRequired,
+  BlueprintTooLarge,
+  PicKeyInvalid,
+  PurposeInvalid,
+  TraitInvalid,
+  ItemsTooMany,
+  ItemUnknown,
+  ItemRoleInvalid,
+  ItemRateInvalid,
+  ItemDuplicate,
+  ParseServiceUnavailable,
+  ConflictModified,
+  NoLayoutInvalid,
 }
 
 export enum ErrCollection {
