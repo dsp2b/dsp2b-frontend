@@ -106,11 +106,7 @@ export function isUsernameValid(username: string): boolean {
 }
 
 export function isStrongPassword(password: string): boolean {
-  return (
-    password.length >= 8 &&
-    /[A-Za-z]/.test(password) &&
-    /\d/.test(password)
-  );
+  return checkPasswordRules(password).allMet;
 }
 
 export function isValidCodeFormat(code: string): boolean {
@@ -214,4 +210,22 @@ export function validateLoginInput(input: {
     errors.password = "password_required";
   }
   return errors;
+}
+
+/** 密码要求逐项是否满足，登录卡片和编辑资料页用来实时提示 */
+export function checkPasswordRules(password: string): {
+  minLength: boolean;
+  hasLetter: boolean;
+  hasDigit: boolean;
+  allMet: boolean;
+} {
+  const minLength = password.length >= 8;
+  const hasLetter = /[A-Za-z]/.test(password);
+  const hasDigit = /\d/.test(password);
+  return {
+    minLength,
+    hasLetter,
+    hasDigit,
+    allMet: minLength && hasLetter && hasDigit,
+  };
 }

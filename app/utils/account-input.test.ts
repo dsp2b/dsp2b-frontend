@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  checkPasswordRules,
   emailLookupCandidates,
   isAllowedEmailDomain,
   isStrongPassword,
@@ -134,4 +135,25 @@ test("validateResetInput 与 validateLoginInput 一次返回全部字段错误",
       password: "password_required",
     }
   );
+});
+
+test("checkPasswordRules 逐项检查密码要求", () => {
+  assert.deepEqual(checkPasswordRules("abc"), {
+    minLength: false,
+    hasLetter: true,
+    hasDigit: false,
+    allMet: false,
+  });
+  assert.deepEqual(checkPasswordRules("12345678"), {
+    minLength: true,
+    hasLetter: false,
+    hasDigit: true,
+    allMet: false,
+  });
+  assert.deepEqual(checkPasswordRules("Pass1234"), {
+    minLength: true,
+    hasLetter: true,
+    hasDigit: true,
+    allMet: true,
+  });
 });

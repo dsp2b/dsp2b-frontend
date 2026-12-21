@@ -156,20 +156,3 @@ export function computeRemainingSeconds(
   }
   return Math.ceil((deadlineMs - nowMs) / 1000);
 }
-
-export function checkPasswordRules(password: string): {
-  minLength: boolean;
-  hasLetter: boolean;
-  hasDigit: boolean;
-  allMet: boolean;
-} {
-  const minLength = password.length >= 8;
-  const hasLetter = /[A-Za-z]/.test(password);
-  const hasDigit = /\d/.test(password);
-  return {
-    minLength,
-    hasLetter,
-    hasDigit,
-    allMet: minLength && hasLetter && hasDigit,
-  };
-}

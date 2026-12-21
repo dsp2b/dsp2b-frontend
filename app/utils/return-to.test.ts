@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import {
   buildAuthModeUrl,
   buildLoginUrl,
-  checkPasswordRules,
   computeRemainingSeconds,
   extractLocaleFromPath,
   normalizeVerifyCodeInput,
@@ -155,27 +154,6 @@ test("computeRemainingSeconds 按截止时间戳计算剩余秒数，标签页�
   assert.equal(computeRemainingSeconds(deadline, 1_000_000 + 60_000), 0);
   assert.equal(computeRemainingSeconds(deadline, 1_000_000 + 90_000), 0);
   assert.equal(computeRemainingSeconds(null, 1_000_000), 0);
-});
-
-test("checkPasswordRules 逐项检查密码要求", () => {
-  assert.deepEqual(checkPasswordRules("abc"), {
-    minLength: false,
-    hasLetter: true,
-    hasDigit: false,
-    allMet: false,
-  });
-  assert.deepEqual(checkPasswordRules("12345678"), {
-    minLength: true,
-    hasLetter: false,
-    hasDigit: true,
-    allMet: false,
-  });
-  assert.deepEqual(checkPasswordRules("Pass1234"), {
-    minLength: true,
-    hasLetter: true,
-    hasDigit: true,
-    allMet: true,
-  });
 });
 
 function createMemoryStorage(): StorageLike {
