@@ -116,10 +116,14 @@ function buildPageNumbers(
   return result;
 }
 
+// 按容器宽度排列：首页左侧有筛选面板，按屏幕宽度定列数会把卡片挤得放不下产物名
+const CARD_GRID =
+  "grid grid-cols-[repeat(auto-fill,minmax(min(100%,17rem),1fr))] gap-x-5.5 gap-y-7.5";
+
 function CardSkeletonGrid() {
   return (
     <div
-      className="grid grid-cols-1 gap-x-5 gap-y-7 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4"
+      className={CARD_GRID}
       aria-busy="true"
     >
       {Array.from({ length: 8 }, (_, idx) => (
@@ -479,7 +483,7 @@ export function BlueprintResults({
       ) : query.view === "compare" ? (
         <BlueprintCompareTable list={list} selectedItem={selectedItem} />
       ) : (
-        <div className="grid grid-cols-1 gap-x-5 gap-y-7 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+        <div className={CARD_GRID}>
           {list.map((bp) => (
             <BlueprintCard
               key={bp.id}

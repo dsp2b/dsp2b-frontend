@@ -1,14 +1,29 @@
+import { useState } from "react";
 import type { LoaderFunctionArgs, MetaFunction } from "react-router";
-import { useLoaderData, useLocation, useRevalidator } from "react-router";
+import {
+  useLoaderData,
+  useLocation,
+  useNavigate,
+  useRevalidator,
+} from "react-router";
 import { useTranslation } from "react-i18next";
 import { json } from "~/utils/httputils";
-import { blueprintList, type BlueprintListResult } from "~/services/blueprint.server";
+import {
+  blueprintList,
+  type BlueprintListResult,
+} from "~/services/blueprint.server";
+import { FilterSheet, Filters } from "~/components/BlueprintFilters";
 import { BlueprintResults } from "~/components/BlueprintList";
-import { parseListQuery } from "~/utils/list-query";
+import {
+  parseListQuery,
+  toSearch,
+  type ListQuery,
+  type ListSort,
+} from "~/utils/list-query";
 import i18next from "~/i18next.server";
 
 export const handle = {
-  i18n: ["common", "list", "ui"],
+  i18n: ["common", "list", "ui", "filter"],
 };
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
@@ -27,17 +42,84 @@ export const meta: MetaFunction = ({ loaderData: rawData, matches }) => {
     {
       title:
         "DSP2B - " +
-        ((matches[0]?.loaderData as { i18n?: { home_subtitle?: string } } | undefined)
-          ?.i18n?.home_subtitle || "") +
+        ((
+          matches[0]?.loaderData as
+            | { i18n?: { home_subtitle?: string } }
+            | undefined
+        )?.i18n?.home_subtitle || "") +
         (loaderData?.pageTitle ? " - " + loaderData.pageTitle : ""),
     },
   ];
 };
 
+function HomeLayout({
+  data,
+  error,
+  onRetry,
+}: {
+  data: BlueprintListResult;
+  error?: string | null;
+  onRetry?: () => void;
+}) {
+  const { t } = useTranslation("filter");
+  const navigate = useNavigate();
+
+  // 记住切到产量排序之前的排序，再次点击同一产物取消时恢复
+  const [prevSort, setPrevSort] = useState<ListSort | null>(
+    data.query.sort === "product_sort" ? null : data.query.sort
+  );
+  if (data.query.sort !== "product_sort" && data.query.sort !== prevSort) {
+    setPrevSort(data.query.sort);
+  }
+
+  const handleDesktopChange = (next: ListQuery) => {
+    navigate({ search: toSearch(next, "home") });
+  };
+
+  // 抽屉应用筛选用 replace，避免点选多层筛选后按后退卡在列表页内
+  const handleSheetApply = (next: ListQuery) => {
+    navigate({ search: toSearch(next, "home") }, { replace: true });
+  };
+
+  return (
+    <div className="flex items-start gap-7">
+      <aside
+        aria-label={t("panel_aria")}
+        className="hidden w-[380px] shrink-0 min-[75rem]:block"
+      >
+        <div className="sticky top-20 max-h-[calc(100dvh-6rem)] overflow-y-auto pr-2">
+          <Filters
+            query={data.query}
+            selectedTags={data.selectedTags}
+            prevSort={prevSort}
+            onChange={handleDesktopChange}
+          />
+        </div>
+      </aside>
+
+      <BlueprintResults
+        data={data}
+        scope="home"
+        error={error}
+        onRetry={onRetry}
+        filterButton={
+          <FilterSheet
+            query={data.query}
+            total={data.total}
+            selectedTags={data.selectedTags}
+            prevSort={prevSort}
+            onApply={handleSheetApply}
+            triggerClassName="min-[75rem]:hidden"
+          />
+        }
+      />
+    </div>
+  );
+}
+
 export default function Index() {
   const data = useLoaderData() as BlueprintListResult & { pageTitle: string };
-
-  return <BlueprintResults data={data} scope="home" />;
+  return <HomeLayout data={data} />;
 }
 
 export function ErrorBoundary() {
@@ -60,9 +142,8 @@ export function ErrorBoundary() {
   };
 
   return (
-    <BlueprintResults
+    <HomeLayout
       data={emptyData}
-      scope="home"
       error={t("error_desc")}
       onRetry={() => revalidator.revalidate()}
     />

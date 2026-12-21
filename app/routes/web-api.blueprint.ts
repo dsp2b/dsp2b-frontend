@@ -1,9 +1,12 @@
 import type { ActionFunctionArgs, LoaderFunctionArgs } from "react-router";
+import type { Prisma } from "@prisma/client";
+import prisma from "~/db.server";
 import { parseBlueprint } from "~/services/blueprint.server";
 import { ensureSystemTagRows, listTagDefs } from "~/services/tag.server";
 import { checkSameOrigin } from "~/utils/csrf.server";
 import { detectBlueprint, type ParsedBlueprintInput } from "~/utils/detect";
 import { errBadRequest, errInternalServer } from "~/utils/errcode";
+import { listWhere, parseListQuery } from "~/utils/list-query";
 import { jsonData } from "~/utils/utils.server";
 import { json } from "~/utils/httputils";
 
@@ -25,6 +28,18 @@ export async function loader({ request }: LoaderFunctionArgs) {
   if (url.searchParams.get("action") === "tag_panel") {
     await ensureSystemTagRows();
     return json({ code: 0, data: await listTagDefs() });
+  }
+  // 筛选面板实时计数：与列表共用 listWhere()，确保数字严格一致
+  if (url.searchParams.get("action") === "count") {
+    try {
+      const query = parseListQuery(url.searchParams, "home");
+      const where = listWhere(query, "home") as Prisma.blueprintWhereInput;
+      const total = await prisma.blueprint.count({ where });
+      return json({ code: 0, data: { total } });
+    } catch (e) {
+      console.error(e);
+      return errInternalServer(request, -2);
+    }
   }
   return errBadRequest(request, -1);
 }
