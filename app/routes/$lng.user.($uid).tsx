@@ -1,6 +1,5 @@
 import { json } from "~/utils/httputils";
 import { EditOutlined } from "@ant-design/icons";
-import { user } from "@prisma/client";
 import { LoaderFunction, MetaFunction } from "react-router";
 import { Link, Outlet, useLoaderData, useLocation, useNavigate } from "react-router";
 import { Avatar, Button, Card, Tabs, Typography } from "antd";
@@ -9,35 +8,40 @@ import { ErrUser } from "~/code/user";
 import prisma from "~/db.server";
 import i18next from "~/i18next.server";
 import { authenticator } from "~/services/auth.server";
-import { UserAuth } from "~/services/user.server.ts";
+import { type UserAuth } from "~/services/user.server.ts";
 import { errNotFound } from "~/utils/errcode";
+import {
+  PUBLIC_USER_SELECT,
+  type PublicUser,
+  toPublicUser,
+} from "~/utils/public-user";
 import { ossFileUrl } from "~/utils/utils.server";
 
 export const loader: LoaderFunction = async ({ request, params }) => {
   const t = await i18next.getFixedT(request);
-  let id = params.uid;
   const user = await authenticator.isAuthenticated(request);
-  const self = user?.id === id;
-  if (!id) {
-    id = user?.id;
-  }
+  // 地址里没有 uid 时看自己的主页
+  const id = params.uid || user?.id;
   if (!id) {
     throw await errNotFound(request, ErrUser.UserNotExist);
   }
-  const pageUser = await prisma.user.findUnique({
+  // 公开资料只有这几项：邮箱只给本人（在编辑页），密码哈希不给任何人
+  const row = await prisma.user.findUnique({
     where: {
       id: id,
     },
+    select: PUBLIC_USER_SELECT,
   });
-  if (!pageUser) {
+  if (!row) {
     throw await errNotFound(request, ErrUser.UserNotExist);
   }
+  const pageUser = toPublicUser(row);
   pageUser.avatar = ossFileUrl(pageUser.avatar);
 
   return json({
     user,
     pageUser,
-    self,
+    self: !!user && user.id === id,
     i18n: {
       collection: t("collection"),
     },
@@ -55,8 +59,8 @@ export const meta: MetaFunction = ({ loaderData: rawData, location }) => {
 };
 
 type LoaderData = {
-  user: UserAuth;
-  pageUser: user;
+  user: UserAuth | null;
+  pageUser: PublicUser;
   self: boolean;
 };
 

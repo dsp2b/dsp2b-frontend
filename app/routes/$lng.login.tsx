@@ -24,9 +24,7 @@ import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { ErrUser } from "~/code/user";
 import prisma from "~/db.server";
-import { authenticator } from "~/services/auth.server";
-import { sessionStorage } from "~/services/session.server";
-import { UserSvc } from "~/services/user.server.ts";
+import { authenticator, checkPassword } from "~/services/auth.server";
 import { CodeError, errBadRequest } from "~/utils/errcode";
 import { json } from "~/utils/httputils";
 // First we create our UI with the form doing a POST and the inputs with the
@@ -137,8 +135,7 @@ export async function action({ request }: ActionFunctionArgs) {
   // we call the method with the name of the strategy we want to use and the
   // request object, optionally we pass an object with the URLs we want the user
   // to be redirected to after a success or a failure
-  const clonedRequest = request.clone();
-  const form = await clonedRequest.formData();
+  const form = await request.formData();
 
   let username = form.get("username");
   let password = form.get("password");
@@ -148,13 +145,13 @@ export async function action({ request }: ActionFunctionArgs) {
   if (!password) {
     return errBadRequest(request, ErrUser.PasswordIsWrong);
   }
-  const user = await prisma.user.findFirst({
+  const user = await prisma.user.findUnique({
     where: { username: username.toString() },
+    select: { id: true, username: true, avatar: true, password: true },
   });
-  if (!user) {
-    return errBadRequest(request, ErrUser.UserNotExist);
-  }
-  if (!UserSvc.checkPassword(user, password.toString())) {
+  // 用户名不存在和密码错误给同一个错误；两种情况都比较一次密码，不能用响应区分
+  const passwordMatches = checkPassword(user?.password, password.toString());
+  if (!user || !passwordMatches) {
     return errBadRequest(request, ErrUser.PasswordIsWrong);
   }
   const setCookie = await authenticator.commitUserSession(
@@ -166,7 +163,11 @@ export async function action({ request }: ActionFunctionArgs) {
     },
     "user-pass"
   );
-  return json(user, {
-    headers: { "Set-Cookie": setCookie },
-  });
+  // 只返回页面用到的字段，不给整行（含密码哈希）
+  return json(
+    { username: user.username },
+    {
+      headers: { "Set-Cookie": setCookie },
+    }
+  );
 }

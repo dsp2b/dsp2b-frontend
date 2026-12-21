@@ -56,7 +56,7 @@ export class UserSvc {
       return errBadRequest(req, ErrUser.RequestRegisterEmailSuffixNotAllow);
     }
     // 检查邮箱是否已经注册
-    const user = await prisma.user.findUnique({
+    const user = await prisma.user.findFirst({
       where: {
         email,
       },

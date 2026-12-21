@@ -1,7 +1,11 @@
 import type { ActionFunctionArgs } from "react-router";
 import { ErrUser } from "~/code/user";
 import prisma from "~/db.server";
-import { authenticator } from "~/services/auth.server";
+import {
+  authenticator,
+  checkPassword,
+  newPasswordFields,
+} from "~/services/auth.server";
 import { UserSvc } from "~/services/user.server.ts";
 import { checkSameOrigin } from "~/utils/csrf.server";
 import { errBadRequest } from "~/utils/errcode";
@@ -20,6 +24,12 @@ export async function action({ request }: ActionFunctionArgs) {
   const m = await prisma.user.findUnique({
     where: {
       id: user.id,
+    },
+    select: {
+      id: true,
+      username: true,
+      avatar: true,
+      password: true,
     },
   });
   if (!m) {
@@ -49,23 +59,33 @@ export async function action({ request }: ActionFunctionArgs) {
     if (!UserSvc.isStrongPassword(data.new_password)) {
       return errBadRequest(request, ErrUser.PasswordTooSimple);
     }
+    // 没有密码的第三方账号可以直接设置密码
     if (m.password) {
       if (!data.password) {
         return errBadRequest(request, ErrUser.PasswordIsWrong);
       }
-      if (!UserSvc.checkPassword(m, data.password)) {
+      if (!checkPassword(m.password, data.password)) {
         return errBadRequest(request, ErrUser.PasswordIsWrong);
       }
     }
-    m.password = UserSvc.hashPassword(data.new_password);
   }
-  m.description = data.description;
+  // 只在改密码时写密码和改密码时间，保存简介不动密码
   await prisma.user.update({
     where: { id: user.id },
     data: {
       description: data.description,
-      password: m.password,
+      ...(data.new_password ? newPasswordFields(data.new_password) : {}),
     },
   });
-  return success();
+  const resp = await success();
+  if (data.new_password) {
+    // 改密码后其他设备的登录失效，当前设备重新签发会话保持登录
+    const setCookie = await authenticator.commitUserSession(request, {
+      id: m.id,
+      username: m.username,
+      avatar: m.avatar || "",
+    });
+    resp.headers.append("Set-Cookie", setCookie);
+  }
+  return resp;
 }

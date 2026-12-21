@@ -5,6 +5,8 @@ export interface OAuthProfile {
   id: string;
   displayName?: string;
   email?: string;
+  // 第三方是否已验证这个邮箱（目前只有 Discord 提供）；未验证的邮箱不能关联已有账号
+  verified?: boolean;
   photo?: string;
 }
 
@@ -117,12 +119,15 @@ export const discordOAuth: OAuthProviderConfig = {
       username?: string;
       global_name?: string;
       email?: string;
+      verified?: boolean;
       avatar?: string;
     };
     return {
       id: data.id,
       displayName: data.global_name || data.username,
       email: data.email,
+      // Discord 对未验证的邮箱返回 verified=false，没有邮箱时不返回这个字段
+      verified: data.verified === true,
       photo: data.avatar
         ? `https://cdn.discordapp.com/avatars/${data.id}/${data.avatar}.png`
         : undefined,

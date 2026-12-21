@@ -1,10 +1,13 @@
 // app/services/auth.server.ts
+import bcrypt from "bcrypt";
+import { randomBytes } from "node:crypto";
 import { redirect } from "react-router";
 import { sessionStorage } from "./session.server";
 import prisma from "~/db.server";
-import { UserAuth } from "./user.server.ts";
+import { type UserAuth, UserSvc } from "./user.server.ts";
 import { ossFileUrl } from "~/utils/utils.server";
 import { oauth_type } from "@prisma/client";
+import { isSessionValid, oauthEmailToStore } from "~/utils/session-policy";
 import {
   discordOAuth,
   exchangeOAuthProfile,
@@ -20,10 +23,58 @@ export class AuthorizationError extends Error {
   }
 }
 
+// 用户名不存在时也照样比较一次，响应耗时与密码错误相同，不能用耗时猜出用户名。
+// 明文是启动时的随机串，没有人知道
+const dummyPasswordHash = bcrypt.hashSync(randomBytes(16).toString("hex"), 10);
+
+// 核对密码。第三方登录的账号没有密码（哈希为空）：不能匹配，也不能抛错
+export function checkPassword(
+  stored: string | null | undefined,
+  plain: string
+): boolean {
+  if (!stored) {
+    bcrypt.compareSync(plain, dummyPasswordHash);
+    return false;
+  }
+  try {
+    return bcrypt.compareSync(plain, stored);
+  } catch {
+    return false;
+  }
+}
+
+// 设置或修改密码时写库的字段。时间取在算哈希之前，之后签发的会话不会早于它
+export function newPasswordFields(plain: string) {
+  const now = new Date();
+  return { password: UserSvc.hashPassword(plain), password_updated_at: now };
+}
+
+// 没有昵称时的默认名：球友 + 6 位数字
+function randomUsername() {
+  return "球友" + (100000 + Math.floor(Math.random() * 900000));
+}
+
+// 第三方给的昵称被占用时加 3 位随机数，默认名被占用时重新随机
+async function pickUsername(displayName?: string) {
+  const base = displayName || randomUsername();
+  const exist = await prisma.user.findUnique({
+    where: { username: base },
+    select: { id: true },
+  });
+  if (!exist) {
+    return base;
+  }
+  return displayName ? base + (100 + Math.floor(Math.random() * 900)) : randomUsername();
+}
+
 class Authenticator {
   // Keep exact remix-auth@3 default keys so existing _session cookies remain valid
   readonly sessionKey = "user";
   readonly sessionStrategyKey = "strategy";
+  // 会话签发时间（毫秒时间戳），用来判断是否早于改密码。上线前的 cookie 没有这个值
+  readonly sessionIssuedAtKey = "issued_at";
+  // 同一个请求里 loader 和 service 会多次问“登录了吗”，查库结果按请求缓存
+  private checked = new WeakMap<Request, Promise<UserAuth | null>>();
 
   isAuthenticated(
     request: Request,
@@ -34,26 +85,50 @@ class Authenticator {
     request: Request,
     options?: { failureRedirect?: string }
   ): Promise<UserAuth | null> {
+    let user = this.checked.get(request);
+    if (!user) {
+      user = this.loadUser(request);
+      this.checked.set(request, user);
+    }
+    const current = await user;
+    if (!current && options?.failureRedirect) {
+      throw redirect(options.failureRedirect);
+    }
+    return current;
+  }
+
+  // 会话里的用户要还存在，并且会话不能早于最近一次改密码
+  private async loadUser(request: Request): Promise<UserAuth | null> {
     const session = await sessionStorage.getSession(
       request.headers.get("Cookie")
     );
-    const user = (session.get(this.sessionKey) as UserAuth | undefined) ?? null;
-    if (!user && options?.failureRedirect) {
-      throw redirect(options.failureRedirect);
+    const user = session.get(this.sessionKey) as UserAuth | undefined;
+    if (!user?.id) {
+      return null;
     }
-    return user;
+    const row = await prisma.user.findUnique({
+      where: { id: user.id },
+      select: { password_updated_at: true },
+    });
+    return isSessionValid(session.get(this.sessionIssuedAtKey), row) ? user : null;
   }
 
+  // 先写库再调用：签发时间不早于库里的 password_updated_at，改密码的设备才不会被踢出。
+  // 不传 strategy 就沿用会话里原来的登录方式
   async commitUserSession(
     request: Request,
     user: UserAuth,
-    strategy: string
+    strategy?: string
   ): Promise<string> {
     const session = await sessionStorage.getSession(
       request.headers.get("Cookie")
     );
     session.set(this.sessionKey, user);
-    session.set(this.sessionStrategyKey, strategy);
+    if (strategy !== undefined) {
+      session.set(this.sessionStrategyKey, strategy);
+    }
+    session.set(this.sessionIssuedAtKey, Date.now());
+    this.checked.delete(request);
     return sessionStorage.commitSession(session);
   }
 
@@ -64,6 +139,7 @@ class Authenticator {
     const session = await sessionStorage.getSession(
       request.headers.get("Cookie")
     );
+    this.checked.delete(request);
     return redirect(options.redirectTo, {
       headers: {
         "Set-Cookie": await sessionStorage.destroySession(session),
@@ -81,6 +157,7 @@ export async function oauthVerify(
   options: {
     displayName?: string;
     email?: string;
+    verified?: boolean;
     photo?: string;
   }
 ): Promise<UserAuth> {
@@ -127,17 +204,15 @@ export async function oauthVerify(
     };
   }
   // 创建用户
-  let username =
-    options.displayName || "球友" + Math.floor(Math.random() * 899999) + 100000;
-  const exist = await prisma.user.findFirst({ where: { username } });
-  if (exist) {
-    // 加上随机数
-    username += Math.floor(Math.random() * 899) + 100;
-  }
-  if (options.email) {
-    let email = options.email;
+  const username = await pickUsername(options.displayName);
+  // 未验证的邮箱不能关联已有账号，也不写进新账号
+  const email = oauthEmailToStore(options.email, options.verified);
+  if (email) {
     // 根据email搜索并绑定
-    const userByEmail = await prisma.user.findFirst({ where: { email } });
+    const userByEmail = await prisma.user.findFirst({
+      where: { email },
+      select: { id: true, username: true, avatar: true },
+    });
     if (userByEmail) {
       await prisma.oauth.create({
         data: {
@@ -158,7 +233,7 @@ export async function oauthVerify(
     const user = await tx.user.create({
       data: {
         username,
-        email: options.email,
+        email,
         password: "",
       },
     });
@@ -194,6 +269,7 @@ export async function handleOAuthCallback(
     const user = await oauthVerify(request, profile.id, oauthType, {
       displayName: profile.displayName,
       email: profile.email,
+      verified: profile.verified,
       photo: profile.photo,
     });
     if (!loginUser) {
