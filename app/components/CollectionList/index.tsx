@@ -1,191 +1,761 @@
-import { collection, user } from "@prisma/client";
-import { tag } from "../BlueprintList";
+import { useEffect, useId, useRef, useState } from "react";
 import {
-  Button,
-  Card,
-  Divider,
-  Form,
-  Input,
-  List,
-  Radio,
-  Typography,
-} from "antd";
-import { LikeOutlined } from "@ant-design/icons";
-import { Link, useLocation, useNavigate } from "react-router";
-import form from "antd/es/form";
-import dayjs from "dayjs";
-import { t } from "i18next";
-import { replaceSearchParam } from "~/utils/api";
+  Link,
+  useLocation,
+  useNavigate,
+  useNavigation,
+  useRevalidator,
+} from "react-router";
 import { useTranslation } from "react-i18next";
+import {
+  AlertCircle,
+  ChevronLeft,
+  ChevronRight,
+  FolderOpen,
+  Lock,
+  Plus,
+  Search,
+  ThumbsUp,
+  X,
+} from "lucide-react";
+import { cn } from "cn";
+
+import { Cover } from "~/components/Cover";
+import { UserAvatar } from "~/components/UserAvatar";
+import { Badge } from "~/components/ui/badge";
+import { Button } from "~/components/ui/button";
+import {
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "~/components/ui/empty";
+import { Label } from "~/components/ui/label";
+import {
+  Pagination,
+  PaginationContent,
+  PaginationEllipsis,
+  PaginationItem,
+} from "~/components/ui/pagination";
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "~/components/ui/select";
+import { Skeleton } from "~/components/ui/skeleton";
+import { Switch } from "~/components/ui/switch";
+import type {
+  CollectionCoverPreview,
+  CollectionListItem,
+  CollectionListResult,
+  CollectionListSort,
+} from "~/services/collection.server";
+import { formatCount } from "~/utils/card-summary";
 import { useLocale } from "~/utils/i18n";
 
-export type CollectionListItem = collection & {
-  blueprint_count: number;
-  like_count: number;
-  user: user;
-};
+export type { CollectionListItem, CollectionListResult };
 
-export type LoaderData = {
-  list: CollectionListItem[];
-  total: number;
-  keyword: string;
-  currentPage: number;
-  sort: string;
-};
+export interface CollectionListProps {
+  data: CollectionListResult;
+  showHeader?: boolean;
+  showCreateButton?: boolean;
+  error?: string | null;
+  onRetry?: () => void;
+}
 
-const CollectionList: React.FC<{
-  loader: {
-    list: CollectionListItem[];
-    total: number;
-    sort?: string;
-    keyword?: string;
-    currentPage?: number;
-    tags?: tag[];
-    view?: "all" | "root";
-  };
-}> = ({ loader }) => {
-  const navigate = useNavigate();
-  const { t } = useTranslation();
-  const [form] = Form.useForm();
-  const location = useLocation();
-  const uLocale = "/" + useLocale();
-  return (
-    <div className="flex flex-col gap-3 flex-auto">
-      <Card bodyStyle={{ padding: "10px" }}>
-        <Form
-          form={form}
-          layout="horizontal"
-          labelCol={{ span: 2 }}
-          wrapperCol={{ span: 20 }}
-          initialValues={{
-            sort: loader.sort,
-            keyword: loader.keyword,
-            view: loader.view,
-          }}
-        >
-          <Form.Item label={t("sort_by")} name="sort" className="!mb-2">
-            <Radio.Group
-              size="small"
-              buttonStyle="solid"
-              onChange={(val) => {
-                navigate({
-                  search: replaceSearchParam(location.search, {
-                    sort: val.target.value,
-                  }),
-                });
-              }}
-            >
-              <Radio.Button value="like">{t("most_like")}</Radio.Button>
-              <Radio.Button value="latest">{t("latest")}</Radio.Button>
-            </Radio.Group>
-          </Form.Item>
-          <Form.Item name="keyword" label={t("search")} className="!mb-2">
-            <div className="flex flex-row gap-3">
-              <Input
-                name="keyword"
-                defaultValue={loader.keyword}
-                placeholder={t("search_by_keyword")}
-                className="!w-1/3"
-              />
-              <Button
-                type="primary"
-                onClick={() => {
-                  navigate({
-                    search: replaceSearchParam(location.search, {
-                      keyword: form.getFieldValue("keyword") || "",
-                    }),
-                  });
-                }}
-              >
-                {t("search")}
-              </Button>
-            </div>
-          </Form.Item>
-          <Form.Item name="view" label={t("view")} className="!mb-2">
-            <Radio.Group
-              size="small"
-              buttonStyle="solid"
-              onChange={(val) => {
-                navigate({
-                  search: replaceSearchParam(location.search, {
-                    view: val.target.value,
-                  }),
-                });
-              }}
-            >
-              <Radio.Button value="all">{t("all")}</Radio.Button>
-              <Radio.Button value="root">{t("only_root")}</Radio.Button>
-            </Radio.Group>
-          </Form.Item>
-        </Form>
-      </Card>
-      <Card
-        bodyStyle={{
-          padding: "10px",
-        }}
+function formatDate(iso: string, locale: string): string {
+  try {
+    return new Intl.DateTimeFormat(locale, { dateStyle: "medium" }).format(
+      new Date(iso)
+    );
+  } catch {
+    return iso.slice(0, 10);
+  }
+}
+
+function buildSearch(
+  currentSearch: string,
+  updates: Record<string, string | number | null | undefined>
+): string {
+  const params = new URLSearchParams(currentSearch);
+  for (const [key, val] of Object.entries(updates)) {
+    if (val === null || val === undefined || val === "") {
+      params.delete(key);
+    } else {
+      params.set(key, String(val));
+    }
+  }
+  const qs = params.toString();
+  return qs ? `?${qs}` : "";
+}
+
+function buildPageNumbers(
+  current: number,
+  totalPages: number
+): Array<number | "ellipsis"> {
+  if (totalPages <= 7) {
+    return Array.from({ length: totalPages }, (_, i) => i + 1);
+  }
+  const clamped = Math.min(Math.max(1, current), totalPages);
+  const pages = new Set<number>([
+    1,
+    totalPages,
+    clamped,
+    clamped - 1,
+    clamped + 1,
+  ]);
+  if (clamped <= 3) {
+    pages.add(2);
+    pages.add(3);
+    pages.add(4);
+  }
+  if (clamped >= totalPages - 2) {
+    pages.add(totalPages - 1);
+    pages.add(totalPages - 2);
+    pages.add(totalPages - 3);
+  }
+  const sorted = Array.from(pages)
+    .filter((p) => p >= 1 && p <= totalPages)
+    .sort((a, b) => a - b);
+
+  const result: Array<number | "ellipsis"> = [];
+  for (let i = 0; i < sorted.length; i++) {
+    if (i > 0 && sorted[i] - sorted[i - 1] > 1) {
+      result.push("ellipsis");
+    }
+    result.push(sorted[i]);
+  }
+  return result;
+}
+
+function CollectionMosaic({ covers }: { covers: CollectionCoverPreview[] }) {
+  const count = covers.length;
+
+  if (count === 0) {
+    return (
+      <div
+        data-slot="collection-mosaic"
+        data-count={0}
+        className="relative flex aspect-[2/1] w-full items-center justify-center overflow-hidden rounded-lg border border-border/70 bg-muted/60"
       >
-        <List
-          dataSource={loader.list}
-          pagination={{
-            total: loader.total,
-            pageSize: 20,
-            current: loader.currentPage,
-            itemRender(page, type, element) {
-              if (type === "page") {
-                return (
-                  <Link
-                    to={{
-                      search: replaceSearchParam(location.search, { page }),
-                    }}
-                  >
-                    {page}
-                  </Link>
-                );
-              }
-              return element;
-            },
-          }}
-          renderItem={(item) => (
-            <List.Item
-              className="flex flex-col w-full"
-              style={{
-                alignItems: "start",
-              }}
-            >
-              <List.Item.Meta
-                style={{
-                  width: "100%",
-                  overflow: "hidden",
-                  textOverflow: "ellipsis",
-                }}
-                title={
-                  <Link to={uLocale + "/collection/" + item.id}>
-                    {item.title}
-                  </Link>
-                }
-                description={item.description || "-"}
-              />
-              <div className="flex flex-row items-center">
-                <Link to={uLocale + "/user/" + item.user_id}>
-                  <Typography.Text type="secondary">
-                    {item.user.username}
-                  </Typography.Text>
-                </Link>
-                <Divider type="vertical" />
-                <Typography.Text type="secondary">
-                  {dayjs(item.createtime).format("YYYY-MM-DD HH:mm:ss")}
-                </Typography.Text>
-                <Divider type="vertical" />
-                <Typography.Text type="secondary">
-                  <LikeOutlined /> {item.like_count}
-                </Typography.Text>
-              </div>
-            </List.Item>
-          )}
+        <FolderOpen
+          className="size-10 text-muted-foreground/35"
+          strokeWidth={1.5}
+          aria-hidden="true"
         />
-      </Card>
+      </div>
+    );
+  }
+
+  if (count === 1) {
+    const only = covers[0];
+    return (
+      <div
+        data-slot="collection-mosaic"
+        data-count={1}
+        className="relative aspect-[2/1] w-full overflow-hidden rounded-lg border border-border/70 bg-muted/40"
+      >
+        <Cover
+          sources={only.sources}
+          title={only.title}
+          decorative
+          className="aspect-auto! h-full w-full"
+        />
+      </div>
+    );
+  }
+
+  if (count === 2) {
+    return (
+      <div
+        data-slot="collection-mosaic"
+        data-count={2}
+        className="relative grid aspect-[2/1] w-full grid-cols-2 gap-[3px] overflow-hidden rounded-lg border border-border/70 bg-border/40"
+      >
+        {covers.slice(0, 2).map((c) => (
+          <div key={c.id} className="relative min-h-0 overflow-hidden">
+            <Cover
+              sources={c.sources}
+              title={c.title}
+              decorative
+              className="aspect-auto! h-full w-full"
+            />
+          </div>
+        ))}
+      </div>
+    );
+  }
+
+  const [first, second, third] = covers;
+  return (
+    <div
+      data-slot="collection-mosaic"
+      data-count={3}
+      className="relative grid aspect-[2/1] w-full grid-cols-[2fr_1fr] grid-rows-2 gap-[3px] overflow-hidden rounded-lg border border-border/70 bg-border/40"
+    >
+      <div className="relative row-span-2 min-h-0 overflow-hidden">
+        <Cover
+          sources={first.sources}
+          title={first.title}
+          decorative
+          className="aspect-auto! h-full w-full"
+        />
+      </div>
+      <div className="relative min-h-0 overflow-hidden">
+        <Cover
+          sources={second.sources}
+          title={second.title}
+          decorative
+          className="aspect-auto! h-full w-full"
+        />
+      </div>
+      <div className="relative min-h-0 overflow-hidden">
+        <Cover
+          sources={third.sources}
+          title={third.title}
+          decorative
+          className="aspect-auto! h-full w-full"
+        />
+      </div>
     </div>
   );
-};
+}
 
-export default CollectionList;
+function CollectionCard({ item }: { item: CollectionListItem }) {
+  const { t } = useTranslation("user");
+  const locale = useLocale();
+  const countText =
+    item.blueprint_count === 1
+      ? t("blueprint_count_one")
+      : t("blueprint_count", {
+          count: formatCount(item.blueprint_count, locale),
+        });
+  const formattedLikes = formatCount(item.like_count, locale);
+
+  return (
+    <article
+      data-slot="collection-card"
+      data-collection-id={item.id}
+      className="group relative flex min-w-0 flex-col"
+    >
+      <div className="rounded-lg transition-shadow group-hover:ring-2 group-hover:ring-ring">
+        <CollectionMosaic covers={item.covers} />
+      </div>
+
+      <div className="mt-3 flex items-baseline gap-3">
+        <h2 className="flex min-w-0 flex-1 items-center gap-1.5 text-base font-semibold leading-snug text-foreground">
+          <Link
+            to={`/${locale}/collection/${item.id}`}
+            className="truncate after:absolute after:inset-0 focus-visible:outline-none group-focus-within:underline"
+          >
+            {item.title}
+          </Link>
+          {!item.isPublic && (
+            <Badge variant="secondary" className="relative z-10 shrink-0 gap-1">
+              <Lock className="size-3" aria-hidden="true" />
+              <span>{t("private_badge")}</span>
+            </Badge>
+          )}
+        </h2>
+        <span
+          data-slot="collection-count"
+          className="shrink-0 whitespace-nowrap font-[family-name:var(--font-num)] text-sm tabular-nums text-muted-foreground"
+        >
+          {countText}
+        </span>
+      </div>
+
+      <p
+        data-slot="collection-summary"
+        className="mt-1 line-clamp-2 min-h-[2.5rem] text-sm leading-5 text-muted-foreground"
+      >
+        {item.summary || t("no_description")}
+      </p>
+
+      <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+        <Link
+          to={`/${locale}/user/${item.user.id}`}
+          className="relative z-10 inline-flex min-h-7 items-center gap-1.5 text-foreground/90 hover:text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-ring max-md:min-h-11"
+        >
+          <UserAvatar
+            id={item.user.id}
+            src={item.user.avatar}
+            size={22}
+          />
+          <span className="max-w-[140px] truncate">{item.user.username}</span>
+        </Link>
+
+        <span
+          className="inline-flex items-center gap-1 font-[family-name:var(--font-num)] tabular-nums"
+          aria-label={t("likes_aria", { count: formattedLikes })}
+        >
+          <ThumbsUp className="size-3.5" aria-hidden="true" />
+          <span>{formattedLikes}</span>
+        </span>
+
+        <time
+          dateTime={item.createtime}
+          className="ml-auto whitespace-nowrap"
+        >
+          {formatDate(item.createtime, locale)}
+        </time>
+      </div>
+    </article>
+  );
+}
+
+export default function CollectionList({
+  data,
+  showHeader = false,
+  showCreateButton = false,
+  error = null,
+  onRetry,
+}: CollectionListProps) {
+  const { t } = useTranslation("user");
+  const { t: tUi } = useTranslation("ui");
+  const locale = useLocale();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const navigation = useNavigation();
+  const revalidator = useRevalidator();
+  const rootSwitchId = useId();
+
+  const isLoading =
+    navigation.state === "loading" &&
+    navigation.location.pathname === location.pathname;
+
+  // 搜索框草稿，避免正在输入时被自己提交回来的旧值覆盖
+  const [draft, setDraft] = useState(data.keyword);
+  const [prevKeyword, setPrevKeyword] = useState(data.keyword);
+  const [committed, setCommitted] = useState(data.keyword);
+  if (prevKeyword !== data.keyword) {
+    setPrevKeyword(data.keyword);
+    if (data.keyword !== committed) {
+      setCommitted(data.keyword);
+      setDraft(data.keyword);
+    }
+  }
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const searchRef = useRef(location.search);
+  useEffect(() => {
+    searchRef.current = location.search;
+  }, [location.search]);
+
+  useEffect(() => {
+    return () => {
+      if (timerRef.current) clearTimeout(timerRef.current);
+    };
+  }, []);
+
+  const commitKeyword = (next: string) => {
+    const trimmed = next.trim();
+    if (trimmed === committed) return;
+    setCommitted(trimmed);
+    navigate(
+      {
+        search: buildSearch(searchRef.current, {
+          keyword: trimmed || null,
+          page: null,
+        }),
+      },
+      { replace: true }
+    );
+  };
+
+  const scheduleKeyword = (next: string) => {
+    if (timerRef.current) clearTimeout(timerRef.current);
+    timerRef.current = setTimeout(() => {
+      timerRef.current = null;
+      commitKeyword(next);
+    }, 250);
+  };
+
+  const handleSearchSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (timerRef.current) {
+      clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+    commitKeyword(draft);
+  };
+
+  const handleSearchClear = () => {
+    if (timerRef.current) {
+      clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+    setDraft("");
+    commitKeyword("");
+  };
+
+  const sortItems: Array<{ value: CollectionListSort; label: string }> = [
+    { value: "like", label: t("sort_like") },
+    { value: "latest", label: t("sort_latest") },
+  ];
+
+  const handleSortChange = (value: string | null) => {
+    if (!value) return;
+    navigate({
+      search: buildSearch(location.search, {
+        sort: value === "like" ? null : value,
+        page: null,
+      }),
+    });
+  };
+
+  const handleRootToggle = (checked: boolean) => {
+    navigate({
+      search: buildSearch(location.search, {
+        view: checked ? "root" : null,
+        page: null,
+      }),
+    });
+  };
+
+  const handleClearFilters = () => {
+    setDraft("");
+    setCommitted("");
+    navigate({
+      search: buildSearch(location.search, {
+        keyword: null,
+        view: null,
+        page: null,
+      }),
+    });
+  };
+
+  const handleRetry = () => {
+    if (onRetry) {
+      onRetry();
+    } else {
+      revalidator.revalidate();
+    }
+  };
+
+  const hasFilters = Boolean(data.keyword) || data.view === "root";
+  const pageBeyondEnd = data.total > 0 && data.currentPage > data.totalPages;
+  const showPager =
+    !error && !isLoading && (data.totalPages > 1 || pageBeyondEnd);
+  const pageNumbers = showPager
+    ? buildPageNumbers(data.currentPage, data.totalPages)
+    : [];
+  const prevPage = Math.min(data.currentPage - 1, data.totalPages);
+  const nextPage = data.currentPage + 1;
+
+  return (
+    <section
+      data-slot="collection-list"
+      className="flex min-w-0 flex-1 flex-col gap-6"
+    >
+      {showHeader && (
+        <header className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-2">
+          <div className="min-w-0">
+            <h1 className="text-2xl font-semibold tracking-tight text-foreground">
+              {t("collections_title")}
+            </h1>
+            <p className="mt-1 text-sm text-muted-foreground">
+              {t("collections_subtitle")}
+            </p>
+          </div>
+          {showCreateButton && (
+            <Button
+              nativeButton={false}
+              className="gap-1.5 max-md:w-full"
+              render={<Link to={`/${locale}/create/collection`} />}
+            >
+              <Plus className="size-4" aria-hidden="true" />
+              <span>{t("create_collection")}</span>
+            </Button>
+          )}
+        </header>
+      )}
+
+      {/* 工具栏：搜索、只看顶层开关、排序（以及在用户页时的新建按钮） */}
+      <div className="flex flex-wrap items-center gap-3">
+        <form
+          role="search"
+          onSubmit={handleSearchSubmit}
+          className="relative flex min-w-0 flex-1 items-center sm:max-w-xs"
+        >
+          <Search
+            className="pointer-events-none absolute left-3 size-4 text-muted-foreground"
+            aria-hidden="true"
+          />
+          <input
+            type="search"
+            value={draft}
+            onChange={(e) => {
+              const next = e.target.value;
+              setDraft(next);
+              scheduleKeyword(next);
+            }}
+            placeholder={t("search_placeholder")}
+            aria-label={t("search_aria")}
+            autoComplete="off"
+            className="h-9 w-full rounded-md border border-input bg-background pr-8 pl-9 text-sm text-foreground placeholder:text-muted-foreground focus-visible:border-ring focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50 max-md:h-11 max-md:text-base"
+          />
+          {draft && (
+            <button
+              type="button"
+              onClick={handleSearchClear}
+              aria-label={t("search_clear")}
+              className="absolute right-1.5 inline-flex size-7 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground max-md:size-9"
+            >
+              <X className="size-3.5" aria-hidden="true" />
+            </button>
+          )}
+        </form>
+
+        <div className="ml-auto flex flex-wrap items-center gap-3 max-md:ml-0 max-md:w-full">
+          <div className="flex min-h-9 items-center gap-2 max-md:min-h-11">
+            <Switch
+              id={rootSwitchId}
+              checked={data.view === "root"}
+              onCheckedChange={handleRootToggle}
+            />
+            <Label
+              htmlFor={rootSwitchId}
+              className="cursor-pointer text-sm font-normal text-foreground"
+            >
+              {t("only_root")}
+            </Label>
+          </div>
+
+          <Select
+            items={sortItems}
+            value={data.sort}
+            onValueChange={handleSortChange}
+          >
+            <SelectTrigger
+              aria-label={t("sort_label")}
+              className="min-w-[132px] max-md:flex-1"
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent align="end">
+              <SelectGroup>
+                {sortItems.map((item) => (
+                  <SelectItem key={item.value} value={item.value}>
+                    {item.label}
+                  </SelectItem>
+                ))}
+              </SelectGroup>
+            </SelectContent>
+          </Select>
+
+          {!showHeader && showCreateButton && (
+            <Button
+              nativeButton={false}
+              className="gap-1.5 max-md:w-full"
+              render={<Link to={`/${locale}/create/collection`} />}
+            >
+              <Plus className="size-4" aria-hidden="true" />
+              <span>{t("create_collection")}</span>
+            </Button>
+          )}
+        </div>
+      </div>
+
+      {/* 内容区：错误态 / 加载占位 / 空态 / 卡片网格 */}
+      {error ? (
+        <Empty className="border">
+          <EmptyHeader>
+            <EmptyMedia variant="icon">
+              <AlertCircle className="size-5 text-destructive" aria-hidden="true" />
+            </EmptyMedia>
+            <EmptyTitle>{t("load_error_title")}</EmptyTitle>
+            <EmptyDescription>{error || t("load_error_desc")}</EmptyDescription>
+          </EmptyHeader>
+          <EmptyContent>
+            <Button type="button" variant="outline" onClick={handleRetry}>
+              {t("retry")}
+            </Button>
+          </EmptyContent>
+        </Empty>
+      ) : isLoading ? (
+        <div
+          aria-busy="true"
+          className="grid grid-cols-1 gap-x-6 gap-y-8 md:grid-cols-2 min-[75rem]:grid-cols-3"
+        >
+          {Array.from({ length: 6 }).map((_, idx) => (
+            <div key={idx} className="flex flex-col gap-3">
+              <Skeleton className="aspect-[2/1] w-full rounded-lg" />
+              <div className="flex items-center justify-between gap-3">
+                <Skeleton className="h-5 w-3/5" />
+                <Skeleton className="h-4 w-16" />
+              </div>
+              <Skeleton className="h-4 w-full" />
+              <Skeleton className="h-4 w-2/3" />
+            </div>
+          ))}
+        </div>
+      ) : data.list.length === 0 ? (
+        <Empty className="border">
+          <EmptyHeader>
+            <EmptyMedia variant="icon">
+              <FolderOpen className="size-5" aria-hidden="true" />
+            </EmptyMedia>
+            <EmptyTitle>
+              {pageBeyondEnd
+                ? t("empty_page_title")
+                : hasFilters
+                  ? t("empty_filtered_title")
+                  : t("empty_title")}
+            </EmptyTitle>
+            <EmptyDescription>
+              {pageBeyondEnd
+                ? t("empty_page_desc")
+                : hasFilters
+                  ? t("empty_filtered_desc")
+                  : t("empty_desc")}
+            </EmptyDescription>
+          </EmptyHeader>
+          <EmptyContent>
+            {pageBeyondEnd ? (
+              <Button
+                variant="outline"
+                nativeButton={false}
+                render={
+                  <Link
+                    to={{ search: buildSearch(location.search, { page: null }) }}
+                  />
+                }
+              >
+                {t("back_to_first_page")}
+              </Button>
+            ) : hasFilters ? (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={handleClearFilters}
+              >
+                {t("clear_filters")}
+              </Button>
+            ) : null}
+          </EmptyContent>
+        </Empty>
+      ) : (
+        <div
+          data-slot="collection-grid"
+          className="grid grid-cols-1 gap-x-6 gap-y-8 md:grid-cols-2 min-[75rem]:grid-cols-3"
+        >
+          {data.list.map((item) => (
+            <CollectionCard key={item.id} item={item} />
+          ))}
+        </div>
+      )}
+
+      {/* 分页 */}
+      {showPager && (
+        <Pagination className="pt-2">
+          <PaginationContent>
+            <PaginationItem>
+              {data.currentPage > 1 ? (
+                <Button
+                  variant="ghost"
+                  nativeButton={false}
+                  aria-label={tUi("go_to_previous_page")}
+                  className="gap-1 pl-2"
+                  render={
+                    <Link
+                      to={{
+                        search: buildSearch(location.search, {
+                          page: prevPage <= 1 ? null : prevPage,
+                        }),
+                      }}
+                    />
+                  }
+                >
+                  <ChevronLeft className="size-4" aria-hidden="true" />
+                  <span className="hidden sm:inline">{tUi("previous")}</span>
+                </Button>
+              ) : (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  disabled
+                  aria-label={tUi("go_to_previous_page")}
+                  className="gap-1 pl-2"
+                >
+                  <ChevronLeft className="size-4" aria-hidden="true" />
+                  <span className="hidden sm:inline">{tUi("previous")}</span>
+                </Button>
+              )}
+            </PaginationItem>
+
+            {pageNumbers.map((p, idx) =>
+              p === "ellipsis" ? (
+                <PaginationItem key={`ellipsis-${idx}`}>
+                  <PaginationEllipsis />
+                </PaginationItem>
+              ) : (
+                <PaginationItem key={p}>
+                  <Button
+                    variant={p === data.currentPage ? "outline" : "ghost"}
+                    size="icon"
+                    nativeButton={false}
+                    className={cn(
+                      "font-[family-name:var(--font-num)] tabular-nums",
+                      p === data.currentPage && "border-primary font-semibold"
+                    )}
+                    render={
+                      <Link
+                        aria-current={p === data.currentPage ? "page" : undefined}
+                        to={{
+                          search: buildSearch(location.search, {
+                            page: p === 1 ? null : p,
+                          }),
+                        }}
+                      />
+                    }
+                  >
+                    {p}
+                  </Button>
+                </PaginationItem>
+              )
+            )}
+
+            <PaginationItem>
+              {data.currentPage < data.totalPages ? (
+                <Button
+                  variant="ghost"
+                  nativeButton={false}
+                  aria-label={tUi("go_to_next_page")}
+                  className="gap-1 pr-2"
+                  render={
+                    <Link
+                      to={{
+                        search: buildSearch(location.search, {
+                          page: nextPage,
+                        }),
+                      }}
+                    />
+                  }
+                >
+                  <span className="hidden sm:inline">{tUi("next")}</span>
+                  <ChevronRight className="size-4" aria-hidden="true" />
+                </Button>
+              ) : (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  disabled
+                  aria-label={tUi("go_to_next_page")}
+                  className="gap-1 pr-2"
+                >
+                  <span className="hidden sm:inline">{tUi("next")}</span>
+                  <ChevronRight className="size-4" aria-hidden="true" />
+                </Button>
+              )}
+            </PaginationItem>
+          </PaginationContent>
+        </Pagination>
+      )}
+    </section>
+  );
+}

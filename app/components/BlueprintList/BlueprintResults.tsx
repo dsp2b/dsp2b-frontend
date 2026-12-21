@@ -60,7 +60,6 @@ export interface BlueprintResultsProps {
   data: BlueprintListResult;
   scope: ListScope;
   sorts?: readonly ListSort[];
-  emptyAction?: React.ReactNode;
   filterButton?: React.ReactNode;
   error?: string | null;
   onRetry?: () => void;
@@ -146,7 +145,6 @@ export function BlueprintResults({
   data,
   scope,
   sorts,
-  emptyAction,
   filterButton,
   error,
   onRetry,
@@ -460,9 +458,12 @@ export function BlueprintResults({
                   ? t("empty_filtered")
                   : t("empty_all")}
             </EmptyTitle>
-            <EmptyDescription>
-              {hasFilters ? t("empty_hint_filtered") : t("empty_hint_all")}
-            </EmptyDescription>
+            {/* 邀请发布只放在全站列表；别人的主页和蓝图集里没有蓝图时不劝访客发布 */}
+            {(hasFilters || scope === "home") && (
+              <EmptyDescription>
+                {hasFilters ? t("empty_hint_filtered") : t("empty_hint_all")}
+              </EmptyDescription>
+            )}
           </EmptyHeader>
           <EmptyContent className="flex-row flex-wrap justify-center gap-2.5">
             {hasFilters && (
@@ -470,7 +471,7 @@ export function BlueprintResults({
                 {t("clear_filters")}
               </Button>
             )}
-            {emptyAction ?? (
+            {scope === "home" && (
               <Button
                 nativeButton={false}
                 render={<Link to={`/${locale}/create/blueprint`} />}

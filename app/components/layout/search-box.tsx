@@ -42,9 +42,10 @@ export function SearchBox({
   // 路由上的 keyword 变化时同步到输入框（输入中不打断）
   useEffect(() => {
     if (document.activeElement === inputRef.current) return;
-    const sp = new URLSearchParams(location.search);
-    const kw = sp.get("keyword") ?? "";
-    setQuery(kw);
+    // 只有首页列表的 keyword 是全站搜索；蓝图集、用户主页的是各自范围内的搜索
+    const isHomeList = /^\/[^/]+\/?$/.test(location.pathname);
+    const sp = new URLSearchParams(isHomeList ? location.search : "");
+    setQuery(sp.get("keyword") ?? "");
   }, [location.pathname, location.search]);
 
   // 快捷键 "/" 聚焦搜索框，正在输入表单时不拦截

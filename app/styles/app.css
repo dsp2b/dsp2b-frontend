@@ -202,6 +202,11 @@ body.dark {
 	}
 }
 
+/* 范围内搜索框有自己的清空按钮，不再显示浏览器自带的那个；顶栏的（combobox）保留 */
+input[type="search"]:not([role="combobox"])::-webkit-search-cancel-button {
+	display: none;
+}
+
 /* Markdown 正文：重置样式去掉了列表符号和链接颜色，在这里补回 */
 .viewer.markdown-body ul {
 	list-style: disc;
