@@ -38,19 +38,20 @@ export function thumbnailUrl(
   );
 }
 
+// 通知 Go 服务有蓝图集更新。它不可达时 fetch 会 reject：不接住就是未处理的 rejection，
+// 会让整个网站进程退出，所以这里只记一行日志，调用方照常返回。
 export function notifyCollectionUpdate(id: string, blueprint_id?: string) {
-  try {
-    // 通知更新
-    fetch(process.env.RPC_URL! + "/collection/" + id + "/notify", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        blueprint_id: blueprint_id,
-      }),
-    });
-  } catch (e) {
-    console.error(e);
-  }
+  fetch(process.env.RPC_URL! + "/collection/" + id + "/notify", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      blueprint_id: blueprint_id,
+    }),
+  }).catch((e: unknown) => {
+    // 只记一行：带上堆栈会刷屏
+    const reason = e instanceof Error ? e.message : String(e);
+    console.error("notify collection update failed:", id, reason);
+  });
 }

@@ -37,6 +37,8 @@ export enum ErrBuleprint {
   CollectionCountLimit,
   UserTagTooMany,
   UserTagInvalid,
+  PicTypeInvalid,
+  PicTooLarge,
 }
 
 export enum ErrCollection {

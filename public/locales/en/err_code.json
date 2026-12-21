@@ -11,10 +11,10 @@
   "1008": "Enter a valid email address",
   "1009": "Username must be 4–20 bytes",
   "1010": "Username is already taken",
-  "1011": "Too often uploaded files",
+  "1011": "Too many requests. Wait a moment and try again.",
   "1012": "Too many frequent actions!",
   "1013": "This email is already registered. Log in or reset your password.",
-  "1014": "You are not logged in yet",
+  "1014": "Log in first",
   "1015": "Discord bound",
   "1016": "QQ already bound",
   "1017": "Enter the 6-digit verification code",
@@ -29,7 +29,7 @@
   "2002": "蓝图标题只能在1-40个字符内",
   "2003": "Blueprint description can only be in 100 kb",
   "2004": "Invalid Blueprint",
-  "2005": "Too many pictures",
+  "2005": "At most 10 pictures. Remove the extra ones.",
   "2006": "Blueprint does not exist",
   "2007": "Blueprint set is invalid",
   "2008": "蓝图集收藏数超过100",
@@ -40,5 +40,7 @@
   "3005": "Set name already exists",
   "3006": "蓝图集不存在",
   "2009": "At most 10 tags",
-  "2010": "Invalid tag name (1-20 characters)"
+  "2010": "Invalid tag name (1-20 characters)",
+  "2011": "Only JPG, PNG and GIF are supported. Choose another file.",
+  "2012": "The image is over 4 MB. Make it smaller and upload again."
 }

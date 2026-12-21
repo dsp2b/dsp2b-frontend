@@ -1,9 +1,5 @@
 import prisma from "~/db.server";
-import {
-  isRateLimited,
-  normalizeWindowStart,
-  windowStartFromSeconds,
-} from "~/utils/rate-window";
+import { isRateLimited, windowStartFromSeconds } from "~/utils/rate-window";
 
 export class LimitSvc {
   static async limit<T>(
@@ -15,13 +11,13 @@ export class LimitSvc {
     limitCount: number,
     fn: () => Promise<T>
   ): Promise<[T | undefined, boolean]> {
-    const since = normalizeWindowStart(time);
+    // time 是窗口起点，只统计这段时间之后的记录；传将来时间会让限制永远不生效
     const count = await prisma.limit_record.count({
       where: {
         user_id: user,
         action: action,
         createtime: {
-          gte: since,
+          gte: time,
         },
       },
     });
