@@ -39,6 +39,27 @@ import {
   buildSelectTree,
   expandedTreeKey,
 } from "~/utils/collection-tree";
+import {
+  type CollectionInputError,
+  parseCollectionInput,
+} from "~/utils/collection-input";
+
+const OBJECT_ID_RE = /^[0-9a-fA-F]{24}$/;
+
+function mapCollectionInputError(error: CollectionInputError): number {
+  switch (error) {
+    case "title_invalid":
+      return ErrCollection.TitleInvalid;
+    case "description_invalid":
+      return ErrCollection.DescriptionInvalid;
+    case "parent_invalid":
+      return ErrCollection.ParentInvalid;
+    case "has_cycle":
+      return ErrCollection.HasCycle;
+    case "visibility_invalid":
+      return -1;
+  }
+}
 
 export const action: ActionFunction = async ({ request, params }) => {
   const user = await authenticator.isAuthenticated(request);
@@ -48,6 +69,9 @@ export const action: ActionFunction = async ({ request, params }) => {
   const id = params["id"];
   let oldCollection: collection | null = null;
   if (id) {
+    if (!OBJECT_ID_RE.test(id)) {
+      return errNotFound(request, ErrCollection.NotFound);
+    }
     oldCollection = await prisma.collection.findUnique({
       where: {
         id: id,
@@ -65,61 +89,57 @@ export const action: ActionFunction = async ({ request, params }) => {
     LimitSvc.second(60),
     5,
     async () => {
+      const body = await jsonData<Record<string, unknown>>(request);
+      const userCollections = await prisma.collection.findMany({
+        where: {
+          user_id: user.id,
+        },
+        select: {
+          id: true,
+          user_id: true,
+          parent_id: true,
+        },
+      });
+      const parsed = parseCollectionInput(body, {
+        userId: user.id,
+        currentId: oldCollection?.id,
+        storedPublic: oldCollection?.public,
+        collections: userCollections,
+      });
+      if (!parsed.ok) {
+        return errBadRequest(request, mapCollectionInputError(parsed.error));
+      }
       const {
         title,
-        parent,
         description,
-        public: publicCollection,
-      } = await jsonData<any>(request);
-      if (title && (title.length > 40 || title.length < 2)) {
-        return errBadRequest(request, ErrCollection.TitleInvalid);
-      }
-      if (description && description.length > 1024 * 1024 * 100) {
-        return errBadRequest(request, ErrCollection.DescriptionInvalid);
-      }
+        parent_id: parentId,
+        public: visibility,
+      } = parsed.data;
       // 检查是否同名
-      const where: any = {
-        user_id_title: {
+      const duplicate = await prisma.collection.findFirst({
+        where: {
           user_id: user.id,
-          title: title,
+          title,
+          ...(oldCollection ? { NOT: { id: oldCollection.id } } : {}),
         },
-      };
-      if (oldCollection) {
-        where.NOT = { id: oldCollection.id };
-        if (parent == oldCollection.id) {
-          return errBadRequest(request, ErrCollection.ParentInvalid);
-        }
-      }
-      const collection = await prisma.collection.findUnique({
-        where,
+        select: { id: true },
       });
-      if (collection) {
+      if (duplicate) {
         return errBadRequest(request, ErrCollection.TitleDuplicate);
       }
-      if (parent) {
-        // 检查父级是否存在
-        const collection = await prisma.collection.findUnique({
-          where: {
-            id: parent,
-          },
-        });
-        if (!collection) {
-          return errBadRequest(request, ErrCollection.ParentInvalid);
-        }
-      }
-      let id: collection;
+      let saved: collection;
       if (oldCollection) {
-        id = await prisma.collection.update({
+        saved = await prisma.collection.update({
           data: {
-            title: title,
-            description: description,
-            parent_id: parent ? parent : null,
+            title,
+            description,
+            parent_id: parentId,
             user: {
               connect: {
                 id: user.id,
               },
             },
-            public: parseInt(publicCollection),
+            public: visibility,
             updatetime: new Date(),
           },
           where: {
@@ -127,22 +147,33 @@ export const action: ActionFunction = async ({ request, params }) => {
           },
         });
       } else {
-        id = await prisma.collection.create({
+        saved = await prisma.collection.create({
           data: {
-            title: title,
-            description: description,
-            parent_id: parent ? parent : undefined,
+            title,
+            description,
+            parent_id: parentId ?? undefined,
             user: {
               connect: {
                 id: user.id,
               },
             },
-            public: parseInt(publicCollection),
+            public: visibility,
           },
         });
       }
-      notifyCollectionUpdate(id.id);
-      return success(id.id);
+      notifyCollectionUpdate(saved.id);
+      // 移动上级或变更可见性时，通知旧上级与新上级重建下载包
+      if (oldCollection?.parent_id && oldCollection.parent_id !== saved.parent_id) {
+        notifyCollectionUpdate(oldCollection.parent_id);
+      }
+      if (
+        saved.parent_id &&
+        (saved.parent_id !== oldCollection?.parent_id ||
+          saved.public !== oldCollection?.public)
+      ) {
+        notifyCollectionUpdate(saved.parent_id);
+      }
+      return success(saved.id);
     }
   );
   if (err) {
@@ -168,11 +199,17 @@ export const loader: LoaderFunction = async ({ request, params }) => {
   const id = params.id;
   let collection: collection | null = null;
   if (id) {
+    if (!OBJECT_ID_RE.test(id)) {
+      throw await errNotFound(request, ErrCollection.NotFound);
+    }
     collection = await prisma.collection.findUnique({
       where: {
         id: id,
       },
     });
+    if (!collection || collection.user_id !== user.id) {
+      throw await errNotFound(request, ErrCollection.NotFound);
+    }
   }
   const t = await i18next.getFixedT(request);
   return json({
@@ -194,7 +231,16 @@ export default function CreateCollection() {
   const fetcher = useFetcher<APIDataResponse<string>>({ key: "create" });
   const { t } = useTranslation();
   const [form] = Form.useForm();
-  const [publicCollection, setPublicCollection] = useState<1 | 2>(1);
+  const [publicOverride, setPublicOverride] = useState<{
+    id?: string;
+    value: 1 | 2;
+  } | null>(null);
+  const publicCollection: 1 | 2 =
+    publicOverride && publicOverride.id === collection?.id
+      ? publicOverride.value
+      : collection?.public === 2
+      ? 2
+      : 1;
   const uLocale = "/" + useLocale();
   const request = useRequest("/web-api/collection/:id");
   const [deleteRelatedBlueprint, setDeleteRelatedBlueprint] = useState(false);
@@ -226,7 +272,7 @@ export default function CreateCollection() {
           title: collection?.title,
           description: collection?.description,
           parent: collection?.parent_id,
-          public: publicCollection,
+          public: collection?.public === 2 ? 2 : 1,
         }}
         onFinish={() => {
           const data = form.getFieldsValue();
@@ -271,16 +317,11 @@ export default function CreateCollection() {
         <Form.Item name="public" label={t("public_collection")}>
           <Checkbox
             checked={publicCollection === 1}
-            onChange={(v) => {
-              switch (publicCollection) {
-                case 1:
-                  setPublicCollection(2);
-                  break;
-                case 2:
-                  setPublicCollection(1);
-                  break;
-                  break;
-              }
+            onChange={(e) => {
+              setPublicOverride({
+                id: collection?.id,
+                value: e.target.checked ? 1 : 2,
+              });
             }}
           >
             <Typography.Text>

@@ -1,5 +1,9 @@
 import prisma from "~/db.server";
-import { errBadRequest } from "~/utils/errcode";
+import {
+  isRateLimited,
+  normalizeWindowStart,
+  windowStartFromSeconds,
+} from "~/utils/rate-window";
 
 export class LimitSvc {
   static async limit<T>(
@@ -11,17 +15,17 @@ export class LimitSvc {
     limitCount: number,
     fn: () => Promise<T>
   ): Promise<[T | undefined, boolean]> {
-    // 如果近5分钟内上传图片次数超过20次
+    const since = normalizeWindowStart(time);
     const count = await prisma.limit_record.count({
       where: {
         user_id: user,
         action: action,
         createtime: {
-          gte: time,
+          gte: since,
         },
       },
     });
-    if (count > limitCount) {
+    if (isRateLimited(count, limitCount)) {
       return [undefined, true];
     }
     const result = await fn();
@@ -37,6 +41,6 @@ export class LimitSvc {
   }
 
   static second(s: number) {
-    return new Date(Date.now() + 1000 * s);
+    return windowStartFromSeconds(s);
   }
 }

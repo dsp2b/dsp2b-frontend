@@ -120,24 +120,13 @@ export const loader: LoaderFunction = async ({ request, params }) => {
 
   const collections = await prisma.collection.findMany({
     where: {
-      OR: [
-        {
-          user_id: user?.id,
-          blueprint_collection: {
-            some: {
-              blueprint_id: blueprint.id,
-            },
-          },
+      blueprint_collection: {
+        some: {
+          blueprint_id: blueprint.id,
         },
-        {
-          public: 1,
-          blueprint_collection: {
-            some: {
-              blueprint_id: blueprint.id,
-            },
-          },
-        },
-      ],
+      },
+      // 未登录时不能传 user_id: undefined（Prisma 会忽略该条件导致泄露私有蓝图集）
+      ...(user ? { OR: [{ public: 1 }, { user_id: user.id }] } : { public: 1 }),
     },
     orderBy: {
       collection_like: {

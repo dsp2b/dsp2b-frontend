@@ -26,19 +26,31 @@ export async function collectionLike(
     return errBadRequest(request, ErrUser.UserNotLogin);
   }
   if (like) {
-    let resp = await prisma.collection_like.create({
-      data: {
-        user_id: user.id,
-        collection_id: collection.id,
-      },
-    });
-  } else {
-    await prisma.collection_like.delete({
-      where: {
-        user_id_collection_id: {
+    try {
+      await prisma.collection_like.upsert({
+        where: {
+          user_id_collection_id: {
+            user_id: user.id,
+            collection_id: collection.id,
+          },
+        },
+        create: {
           user_id: user.id,
           collection_id: collection.id,
         },
+        update: {},
+      });
+    } catch (e: any) {
+      // 并发重复点赞命中唯一索引时忽略，保持已点赞状态
+      if (e?.code !== "P2002") {
+        throw e;
+      }
+    }
+  } else {
+    await prisma.collection_like.deleteMany({
+      where: {
+        user_id: user.id,
+        collection_id: collection.id,
       },
     });
   }

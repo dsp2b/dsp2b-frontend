@@ -7,7 +7,9 @@ import { collectionLike } from "~/services/collection.server";
 import { checkSameOrigin } from "~/utils/csrf.server";
 import { errBadRequest, errNotFound } from "~/utils/errcode";
 import { success } from "~/utils/httputils";
-import { jsonData } from "~/utils/utils.server";
+import { jsonData, notifyCollectionUpdate } from "~/utils/utils.server";
+
+const OBJECT_ID_RE = /^[0-9a-fA-F]{24}$/;
 
 export async function action({ request, params }: ActionFunctionArgs) {
   const csrfError = checkSameOrigin(request);
@@ -15,7 +17,7 @@ export async function action({ request, params }: ActionFunctionArgs) {
     return csrfError;
   }
   const id = params["id"];
-  if (!id) {
+  if (!id || !OBJECT_ID_RE.test(id)) {
     return errNotFound(request, ErrCollection.NotFound);
   }
   const user = await authenticator.isAuthenticated(request);
@@ -68,6 +70,10 @@ export async function action({ request, params }: ActionFunctionArgs) {
         maxWait: 10000,
       }
     );
+    // 删除后通知原上级重建下载包
+    if (oldCollection.parent_id) {
+      notifyCollectionUpdate(oldCollection.parent_id);
+    }
     return success();
   }
 
