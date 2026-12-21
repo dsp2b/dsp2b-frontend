@@ -1,41 +1,54 @@
+import { useEffect, useRef, useState } from "react";
 import { useNavigation } from "react-router";
-import { Progress } from 'antd';
-import { useEffect, useState } from 'react';
 
 export default function NavigationProcess() {
   const navigation = useNavigation();
   const [percent, setPercent] = useState(0);
-  const [show, setShow] = useState(false);
+  const [visible, setVisible] = useState(false);
+  const startedRef = useRef(false);
 
   useEffect(() => {
-    if (navigation.state === 'loading') {
-      setShow(true);
+    const busy =
+      navigation.state === "loading" || navigation.state === "submitting";
+    if (busy) {
+      startedRef.current = true;
+      setVisible(true);
       setPercent(30);
-    } else {
-      setPercent(100);
-      setTimeout(() => {
-        setShow(false);
-      }, 500);
+      const t1 = window.setTimeout(() => setPercent(65), 180);
+      const t2 = window.setTimeout(() => setPercent(85), 600);
+      return () => {
+        window.clearTimeout(t1);
+        window.clearTimeout(t2);
+      };
     }
-  }, [navigation]);
+
+    if (!startedRef.current) {
+      return;
+    }
+    setPercent(100);
+    const hideTimer = window.setTimeout(() => {
+      startedRef.current = false;
+      setVisible(false);
+      setPercent(0);
+    }, 220);
+    return () => {
+      window.clearTimeout(hideTimer);
+    };
+  }, [navigation.state]);
+
+  if (!visible) {
+    return null;
+  }
 
   return (
-    show && (
-      <Progress
-        percent={percent}
-        className="w-full"
-        style={{
-          position: 'fixed',
-          top: -12,
-          height: '2px',
-          zIndex: 100,
-          // overflow: 'hidden',
-        }}
-        size="small"
-        showInfo={false}
-        strokeColor="#1890ff"
-        strokeLinecap="butt"
+    <div
+      aria-hidden="true"
+      className="pointer-events-none fixed inset-x-0 top-0 z-50 h-0.5 bg-transparent"
+    >
+      <div
+        className="h-full bg-primary transition-[width,opacity] duration-200 ease-out motion-reduce:transition-none"
+        style={{ width: `${percent}%`, opacity: percent >= 100 ? 0 : 1 }}
       />
-    )
+    </div>
   );
 }

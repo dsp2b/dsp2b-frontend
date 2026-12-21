@@ -1,29 +1,27 @@
 import { json } from "~/utils/httputils";
-import { LoaderFunction } from "react-router";
-import { Outlet, isRouteErrorResponse, useRouteError } from "react-router";
-import { Typography } from 'antd';
-import { getLocale } from '~/utils/i18n';
+import { type LoaderFunction, Outlet, useParams, useRouteError } from "react-router";
+import { useTranslation } from "react-i18next";
+import { getLocaleByURL } from "~/utils/i18n";
+import { ErrorView } from "~/components/layout/error-view";
 
 export function ErrorBoundary() {
   const error = useRouteError();
-  let data = "Unknown Error";
-  if (isRouteErrorResponse(error)) {
-    data =
-      typeof error.data === "string"
-        ? error.data
-        : error.data?.msg || error.statusText || "Unknown Error";
-  } else if (error instanceof Error) {
-    data = error.message;
-  }
-  return <Typography.Title level={3}>{data}</Typography.Title>;
+  const params = useParams();
+  const { i18n } = useTranslation("shell");
+  const locale =
+    params.lng === "zh-CN" || params.lng === "en"
+      ? params.lng
+      : i18n.language || "zh-CN";
+
+  return <ErrorView error={error} locale={locale} />;
 }
 
-export const loader: LoaderFunction = async ({ params, request }) => {
-  let lng = getLocale(request);
+export const loader: LoaderFunction = async ({ request }) => {
+  const lng = getLocaleByURL(request.url);
   if (!lng) {
-    throw new Response('Page not found', {
+    throw new Response("Page not found", {
       status: 404,
-      statusText: 'Not Found',
+      statusText: "Not Found",
     });
   }
   return json({});

@@ -1,3 +1,4 @@
+import { cloneElement, isValidElement, type ComponentProps } from "react"
 import { Button as ButtonPrimitive } from "@base-ui/react/button"
 import { cva, type VariantProps } from "class-variance-authority"
 import { cn } from "cn"
@@ -47,12 +48,28 @@ function Button({
   busy = false,
   disabled = false,
   children,
+  render,
+  nativeButton,
   ...props
 }: ButtonPrimitive.Props &
   VariantProps<typeof buttonVariants> & {
     // 进行中：不可再点，读屏软件会播报“忙碌”，并在文字前显示转圈
     busy?: boolean
   }) {
+  // 按钮样式的链接：只借用外观。Base UI 会给它加 role="button"，读屏软件就认不出是链接
+  if (nativeButton === false && isValidElement<ComponentProps<"a">>(render)) {
+    return cloneElement(render, {
+      ...(props as ComponentProps<"a">),
+      ...{ "data-slot": "button" },
+      className: cn(
+        buttonVariants({ variant, size }),
+        className as string | undefined,
+        render.props.className
+      ),
+      children: children ?? render.props.children,
+    })
+  }
+
   return (
     <ButtonPrimitive
       data-slot="button"
@@ -60,6 +77,8 @@ function Button({
       aria-busy={busy || undefined}
       disabled={disabled || busy}
       className={cn(buttonVariants({ variant, size }), className)}
+      nativeButton={nativeButton}
+      render={render}
       {...props}
     >
       {busy && <Spinner aria-hidden="true" data-icon="inline-start" />}

@@ -30,7 +30,8 @@ export function getLocaleByURL(url: string) {
   if (split.length < 1) {
     return "en";
   }
-  let locale = split[1];
+  // 站内跳转时浏览器请求的是 /zh-CN.data，去掉后缀才能认出语言
+  let locale = split[1].replace(/\.data$/, "");
   split = locale.split("-");
   let lng = split[0];
   if (split.length === 1) {

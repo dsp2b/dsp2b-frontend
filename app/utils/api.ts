@@ -1,6 +1,9 @@
-import { message } from "antd";
 import { useState } from "react";
 import { APIDataResponse } from "~/services/api";
+import { notify } from "~/components/layout/notify";
+import { replaceSearchParam } from "~/utils/nav";
+
+export { replaceSearchParam };
 
 export type RequestOptions = {
   params?: { [key: string]: string };
@@ -9,6 +12,19 @@ export type RequestOptions = {
   headers?: HeadersInit;
   search?: string;
 };
+
+function fallbackMessage(kind: "network" | "request" | "server"): string {
+  const isZh =
+    typeof document !== "undefined" &&
+    document.documentElement.lang.toLowerCase().startsWith("zh");
+  if (kind === "network") {
+    return isZh ? "网络连接失败，请稍后重试" : "Network error, please try again";
+  }
+  if (kind === "server") {
+    return isZh ? "服务器错误，请稍后重试" : "Server error, please try again";
+  }
+  return isZh ? "请求失败，请稍后重试" : "Request failed";
+}
 
 export function buildApiUrl(path: string, options: RequestOptions = {}) {
   let url = path.startsWith("/") ? path : "/" + path;
@@ -37,7 +53,16 @@ export class ResponsePromise<T = any> {
 
   constructor(promise: Promise<Response>) {
     this.promise = promise;
-    this.promise.then(this._then.bind(this));
+    this.promise.then(this._then.bind(this), this._catch.bind(this));
+  }
+
+  private _catch() {
+    const msg = fallbackMessage("network");
+    if (this.errorCallback) {
+      this.errorCallback(-1, msg);
+    } else {
+      notify.error(msg);
+    }
   }
 
   private _then(value: Response) {
@@ -46,9 +71,19 @@ export class ResponsePromise<T = any> {
       return;
     }
     if (value.status == 200) {
-      value.json().then((data: APIDataResponse<T>) => {
-        this.successCallback && this.successCallback(data.data);
-      });
+      value
+        .json()
+        .then((data: APIDataResponse<T>) => {
+          this.successCallback && this.successCallback(data.data);
+        })
+        .catch(() => {
+          const msg = fallbackMessage("request");
+          if (this.errorCallback) {
+            this.errorCallback(-1, msg);
+          } else {
+            notify.error(msg);
+          }
+        });
     } else if (value.status < 500) {
       value
         .json()
@@ -56,14 +91,24 @@ export class ResponsePromise<T = any> {
           if (this.errorCallback) {
             this.errorCallback(data.code, data.msg);
           } else {
-            message.error(data.msg);
+            notify.error(data.msg);
           }
         })
         .catch(() => {
-          message.error("Request failed");
+          const msg = fallbackMessage("request");
+          if (this.errorCallback) {
+            this.errorCallback(value.status, msg);
+          } else {
+            notify.error(msg);
+          }
         });
     } else {
-      message.error("Server error");
+      const msg = fallbackMessage("server");
+      if (this.errorCallback) {
+        this.errorCallback(value.status, msg);
+      } else {
+        notify.error(msg);
+      }
     }
   }
 
@@ -124,19 +169,4 @@ export function useRequest<T>(path: string) {
     data: data,
     loading: loading,
   };
-}
-
-export function replaceSearchParam(
-  search: string,
-  params: { [key: string]: any }
-): string {
-  for (const key in params) {
-    if (search.indexOf(key + "=") > -1) {
-      const regex = new RegExp(key + "=.*?(&|$)");
-      search = search.replace(regex, key + "=" + params[key] + "$1");
-    } else {
-      search += (search ? "&" : "") + key + "=" + params[key];
-    }
-  }
-  return search;
 }
