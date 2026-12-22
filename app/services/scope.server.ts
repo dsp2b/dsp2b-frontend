@@ -180,9 +180,10 @@ export async function resolveScope(
       id: true,
       user_id: true,
       public: true,
+      status: true,
     },
   });
-  if (!targetCol) {
+  if (!targetCol || targetCol.status !== 1) {
     return null;
   }
 
@@ -193,7 +194,7 @@ export async function resolveScope(
 
   const ownerCollections: RawCollectionNode[] =
     await prisma.collection.findMany({
-      where: { user_id: targetCol.user_id },
+      where: { user_id: targetCol.user_id, status: 1 },
       select: {
         id: true,
         title: true,

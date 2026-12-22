@@ -49,6 +49,7 @@ export interface BlueprintCardProps {
   user?: { id: string; username: string; avatar?: string | null };
   likeCount?: number;
   copyCount?: number;
+  updatetime?: string;
   liked?: boolean;
   selectedItem?: number | null;
   preview?: boolean;
@@ -350,11 +351,13 @@ function BlueprintCardInner(
 
   const showPurpose = Boolean(purpose && purpose !== "production");
 
+  const updatetime = props.updatetime ?? bp?.updatetime;
+
   async function handleCopy() {
     if (preview || !id || copying) return;
     setCopying(true);
     try {
-      const result = await copyBlueprintCode(id);
+      const result = await copyBlueprintCode(id, { version: updatetime });
       if (result.ok) {
         setCopyCount((c) => c + 1);
         notify.success(t("copy_success"));

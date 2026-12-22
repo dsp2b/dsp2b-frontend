@@ -65,6 +65,7 @@ import {
   buildCollectionJsonLd,
   buildPageMeta,
   normalizeOrigin,
+  pickTopItemIds,
   robotsForCollectionDetail,
   toAbsoluteUrl,
 } from "~/utils/seo";
@@ -176,7 +177,7 @@ export async function loader({ request, params }: LoaderFunctionArgs) {
   const locale = getLocale(request);
   const origin = normalizeOrigin(process.env.APP_DOMAIN, request.url);
   const href = toAbsoluteUrl(origin, `/${locale}/collection/${col.id}`);
-  const topItemIds = facets.items.slice(0, 5).map((item) => item.itemId);
+  const topItemIds = pickTopItemIds(facets.items, 5);
   const seoDescription = buildCollectionDescription({
     description: col.description,
     blueprintCount: facets.scopeTotal,

@@ -65,7 +65,7 @@ function CompareRow({
     if (copying) return;
     setCopying(true);
     try {
-      const res = await copyBlueprintCode(bp.id);
+      const res = await copyBlueprintCode(bp.id, { version: bp.updatetime });
       if (res.ok) {
         notify.success(t("copy_success"));
       } else if (res.reason === "clipboard") {
@@ -184,7 +184,7 @@ export function BlueprintCompareTable({
             <th className="whitespace-nowrap px-3 py-2 font-medium">
               {t("col_inputs")}
             </th>
-            <th className="w-32 whitespace-nowrap px-3 py-2 text-right font-medium">
+            <th className="w-36 whitespace-nowrap px-3 py-2 text-right font-medium">
               {t("col_area")}
             </th>
             <th className="hidden w-24 whitespace-nowrap px-3 py-2 text-right font-medium md:@min-[54rem]:table-cell">

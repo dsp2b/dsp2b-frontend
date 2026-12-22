@@ -276,6 +276,7 @@ export async function loader({ request, params }: LoaderFunctionArgs) {
       no_layout: true,
       copy_count: true,
       original: true,
+      status: true,
       createtime: true,
       updatetime: true,
       user: {
@@ -289,7 +290,7 @@ export async function loader({ request, params }: LoaderFunctionArgs) {
     },
   });
 
-  if (!blueprint) {
+  if (!blueprint || blueprint.status !== 1) {
     throw await errNotFound(request, ErrBuleprint.NotFound);
   }
 

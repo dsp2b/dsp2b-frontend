@@ -17,12 +17,16 @@ export function blueprintCodeVersion(
   updatetime: Date | string | number | null | undefined
 ): string | null {
   if (updatetime == null) return null;
-  const ms =
-    updatetime instanceof Date
-      ? updatetime.getTime()
-      : typeof updatetime === "number"
-        ? updatetime
-        : Date.parse(updatetime);
+  if (typeof updatetime === "string") {
+    const trimmed = updatetime.trim();
+    if (/^\d+$/.test(trimmed)) {
+      const n = Number(trimmed);
+      return Number.isFinite(n) ? String(Math.trunc(n)) : null;
+    }
+    const ms = Date.parse(trimmed);
+    return Number.isFinite(ms) ? String(Math.trunc(ms)) : null;
+  }
+  const ms = updatetime instanceof Date ? updatetime.getTime() : updatetime;
   if (!Number.isFinite(ms)) return null;
   return String(Math.trunc(ms));
 }

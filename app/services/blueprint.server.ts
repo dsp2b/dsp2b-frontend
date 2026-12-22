@@ -93,6 +93,7 @@ export interface BlueprintCardData {
   area_width: number | null;
   area_height: number | null;
   area_count: number | null;
+  updatetime: string;
 }
 
 export interface BlueprintListResult {
@@ -269,6 +270,7 @@ const CARD_SELECT = {
   area_height: true,
   area_count: true,
   no_layout: true,
+  updatetime: true,
   user: {
     select: {
       id: true,
@@ -478,6 +480,7 @@ export async function queryBlueprintPage(params: {
       area_width: bp.area_width ?? null,
       area_height: bp.area_height ?? null,
       area_count: bp.area_count ?? null,
+      updatetime: bp.updatetime.toISOString(),
     };
   });
 

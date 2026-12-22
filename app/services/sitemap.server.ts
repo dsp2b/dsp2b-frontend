@@ -1,18 +1,20 @@
-import prisma from "~/db.server";
-import type { SitemapEntry } from "~/utils/seo";
+import type { PrismaClient } from "@prisma/client";
+import type { SitemapEntry } from "../utils/seo.ts";
 
 /**
  * 读取站点地图所需的全部公开且未删除的蓝图和公开蓝图集。
  * 只取 id 与 updatetime，避免加载蓝图代码等大字段。
  */
-export async function getSitemapEntries(): Promise<SitemapEntry[]> {
+export async function getSitemapEntries(
+  client: Pick<PrismaClient, "blueprint" | "collection">
+): Promise<SitemapEntry[]> {
   const [blueprints, collections] = await Promise.all([
-    prisma.blueprint.findMany({
+    client.blueprint.findMany({
       where: { status: 1 },
       select: { id: true, updatetime: true },
       orderBy: { updatetime: "desc" },
     }),
-    prisma.collection.findMany({
+    client.collection.findMany({
       where: { public: 1, status: 1 },
       select: { id: true, updatetime: true },
       orderBy: { updatetime: "desc" },

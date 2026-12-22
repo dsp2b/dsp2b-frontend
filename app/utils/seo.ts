@@ -250,7 +250,10 @@ export function buildBlueprintDescription(
     .map(([itemId, rate]) => {
       const name = itemName(itemId, locale);
       const formatted = formatRate(rate, locale);
-      return formatted ? `${name} ${formatted}/min` : name;
+      if (!formatted) return name;
+      return locale === "zh-CN"
+        ? `${name} ${formatted}/分`
+        : `${name} ${formatted}/min`;
     });
   if (mains.length > 0) {
     parts.push(mains.join(locale === "zh-CN" ? "、" : ", "));
@@ -296,6 +299,17 @@ export function buildBlueprintDescription(
       : `${input.title} - Dyson Sphere Program Blueprint`,
     160
   );
+}
+
+export function pickTopItemIds(
+  items: ReadonlyArray<{ itemId: number; count: number }>,
+  limit = 5
+): number[] {
+  return items
+    .filter((item) => item.count > 0)
+    .sort((a, b) => b.count - a.count)
+    .slice(0, limit)
+    .map((item) => item.itemId);
 }
 
 export function buildCollectionDescription(input: {

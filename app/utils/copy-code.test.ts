@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import {
   INLINE_CODE_MAX_BYTES,
   LARGE_CODE_BYTES,
@@ -135,6 +136,12 @@ test("版本化代码接口 URL 与长期缓存策略", () => {
     blueprintCodeUrl("bp1", ts),
     `/open-api/blueprint/bp1?v=${ts.getTime()}`
   );
+  // executeCopyBlueprint 会把已格式化的数字字符串版本号再传给 fetchBlueprintCode -> blueprintCodeUrl
+  assert.equal(blueprintCodeVersion(ver), ver);
+  assert.equal(
+    blueprintCodeUrl("bp1", ver),
+    `/open-api/blueprint/bp1?v=${ts.getTime()}`
+  );
   assert.equal(blueprintCodeUrl("bp1"), "/open-api/blueprint/bp1");
   assert.equal(
     blueprintCodeCacheControl(ver, ver),
@@ -247,4 +254,19 @@ test("executeCopyBlueprint: 复用进行中的预取 Promise，不重复请求",
   assert.equal(ctx.getFetchCalls(), 0);
   assert.equal(ctx.getRecordCalls(), 1);
   assert.deepEqual(ctx.written, ["BLUEPRINT:prefetched"]);
+});
+
+test("列表卡片与对比视图复制时携带蓝图更新时间版本，换码后不命中旧缓存", () => {
+  const card = readFileSync("app/components/BlueprintCard/index.tsx", "utf8");
+  const compare = readFileSync(
+    "app/components/BlueprintList/BlueprintCompareTable.tsx",
+    "utf8"
+  );
+  const service = readFileSync("app/services/blueprint.server.ts", "utf8");
+  assert.match(service, /\bupdatetime:\s*true\b/);
+  assert.match(card, /copyBlueprintCode\(\s*id\s*,\s*\{\s*version:/);
+  assert.match(
+    compare,
+    /copyBlueprintCode\(\s*bp\.id\s*,\s*\{\s*version:\s*bp\.updatetime\s*\}\s*\)/
+  );
 });

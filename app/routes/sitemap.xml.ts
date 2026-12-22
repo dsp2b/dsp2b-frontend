@@ -1,10 +1,11 @@
 import type { LoaderFunctionArgs } from "react-router";
+import prisma from "~/db.server";
 import { getSitemapEntries } from "~/services/sitemap.server";
 import { buildSitemapXml, normalizeOrigin } from "~/utils/seo";
 
 export async function loader({ request }: LoaderFunctionArgs) {
   const origin = normalizeOrigin(process.env.APP_DOMAIN, request.url);
-  const entries = await getSitemapEntries();
+  const entries = await getSitemapEntries(prisma);
   const xml = buildSitemapXml(origin, entries);
 
   return new Response(xml, {

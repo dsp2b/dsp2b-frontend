@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import {
   DEFAULT_OG_IMAGE_PATH,
   buildBlueprintDescription,
@@ -14,6 +15,7 @@ import {
   buildUserDescription,
   buildWebsiteJsonLd,
   normalizeOrigin,
+  pickTopItemIds,
   robotsForCollectionDetail,
   robotsForCollectionList,
   robotsForHome,
@@ -186,7 +188,8 @@ test("buildBlueprintDescription：无说明时由用途、主产物及每分钟�
     locale: "zh-CN",
   });
   assert.match(zh, /生产线/);
-  assert.match(zh, /电磁矩阵 60\/min/);
+  assert.match(zh, /电磁矩阵 60\/分/);
+  assert.doesNotMatch(zh, /\/min/);
   assert.match(zh, /40×30/);
   assert.match(zh, /128/);
   assert.doesNotMatch(zh, /铁块/);
@@ -406,4 +409,31 @@ test("buildSitemapXml、buildRobotsTxt、buildLlmsTxt 生成规范输出", () =>
   assert.match(llms, /https:\/\/www\.dsp2b\.com\/zh-CN/);
   assert.match(llms, /https:\/\/www\.dsp2b\.com\/en/);
   assert.match(llms, /https:\/\/www\.dsp2b\.com\/sitemap\.xml/);
+});
+
+test("pickTopItemIds 按出现次数降序取主要产物并跳过数量为 0 的项", () => {
+  assert.deepEqual(
+    pickTopItemIds(
+      [
+        { itemId: 1101, count: 1 },
+        { itemId: 6006, count: 42 },
+        { itemId: 1102, count: 0 },
+        { itemId: 6001, count: 10 },
+        { itemId: 6002, count: 10 },
+      ],
+      3
+    ),
+    [6006, 6001, 6002]
+  );
+  const colDetail = readFileSync("app/routes/$lng.collection_.$id.tsx", "utf8");
+  assert.match(colDetail, /pickTopItemIds\(/);
+});
+
+test("已删除蓝图与蓝图集（status !== 1）在详情、代码接口与范围查询中返回 404", () => {
+  const detail = readFileSync("app/routes/$lng.blueprint.$id.tsx", "utf8");
+  const openApi = readFileSync("app/routes/open-api.blueprint.$id.ts", "utf8");
+  const scope = readFileSync("app/services/scope.server.ts", "utf8");
+  assert.match(detail, /blueprint\.status\s*!==\s*1/);
+  assert.match(openApi, /blueprint\.status\s*!==\s*1/);
+  assert.match(scope, /targetCol\.status\s*!==\s*1/);
 });
