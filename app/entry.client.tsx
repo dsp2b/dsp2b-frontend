@@ -1,4 +1,5 @@
 import { HydratedRouter } from "react-router/dom";
+import type { RouteObject } from "react-router";
 import { startTransition, StrictMode } from "react";
 import { hydrateRoot } from "react-dom/client";
 import i18n from "./i18n";
@@ -7,6 +8,7 @@ import { I18nextProvider, initReactI18next } from "react-i18next";
 import LanguageDetector from "i18next-browser-languagedetector";
 import Backend from "i18next-http-backend";
 import { localeLoadPath } from "./utils/locales";
+import { collectNamespacesFromHandles } from "./utils/i18n-preload";
 
 declare global {
   interface Window {
@@ -15,24 +17,19 @@ declare global {
       string,
       { handle?: { i18n?: string | string[] } } | undefined
     >;
+    __reactRouterDataRouter?: {
+      routes?: RouteObject[];
+      basename?: string;
+    };
   }
 }
 
 function getInitialNamespaces(): string[] {
-  const namespaces = new Set<string>();
   const modules = window.__reactRouterRouteModules ?? {};
-  for (const mod of Object.values(modules)) {
-    const handleI18n = mod?.handle?.i18n;
-    if (typeof handleI18n === "string") {
-      namespaces.add(handleI18n);
-    } else if (Array.isArray(handleI18n)) {
-      for (const ns of handleI18n) namespaces.add(ns);
-    }
-  }
-  if (namespaces.size === 0) {
-    namespaces.add(i18n.defaultNS);
-  }
-  return Array.from(namespaces);
+  return collectNamespacesFromHandles(
+    Object.values(modules).map((mod) => mod?.handle),
+    i18n.defaultNS
+  );
 }
 
 async function hydrate() {

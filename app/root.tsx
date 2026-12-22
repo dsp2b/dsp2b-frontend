@@ -1,8 +1,10 @@
 import {
   Links,
   type LinksFunction,
+  matchRoutes,
   Meta,
   type MetaFunction,
+  type MiddlewareFunction,
   Outlet,
   Scripts,
   ScrollRestoration,
@@ -15,6 +17,7 @@ import {
   useRouteLoaderData,
 } from "react-router";
 import { useEffect, useState } from "react";
+import i18nextClient from "i18next";
 import { useTranslation } from "react-i18next";
 import dayjs from "dayjs";
 import relativeTime from "dayjs/plugin/relativeTime";
@@ -23,13 +26,15 @@ import { ErrorView } from "./components/layout/error-view";
 import NavigationProcess from "./components/NavigationProcess/NavigationProcess";
 import appCss from "./styles/app.css?url";
 import i18next from "./i18next.server";
+import i18nConfig from "./i18n";
 import { UserContext } from "./context-manager";
 import { parseCookie } from "./utils/cookie";
 import { authenticator } from "./services/auth.server";
 import prisma from "./db.server";
 import { UserAuth } from "./services/user.server.ts";
 import { ossFileUrl } from "./utils/utils.server";
-import { getLocale } from "./utils/i18n";
+import { getLocale, getLocaleByURL } from "./utils/i18n";
+import { preloadI18nForNavigation } from "./utils/i18n-preload";
 import { switchLocalePath } from "./utils/nav";
 import {
   RESOLVED_THEME_COOKIE,
@@ -125,6 +130,35 @@ export let handle = {
   i18n: ["common", "ui", "shell"],
 };
 
+// 站内跳转与语言切换提交前预加载目标路由的 handle.i18n 命名空间，避免新页面首帧露出原始键名
+export const clientMiddleware: MiddlewareFunction[] = [
+  async ({ request }, next) => {
+    if (request.method !== "GET" || typeof window === "undefined") {
+      return next();
+    }
+    const router = window.__reactRouterDataRouter;
+    const matches = router?.routes
+      ? matchRoutes(
+          router.routes,
+          new URL(request.url).pathname,
+          router.basename
+        )
+      : null;
+    if (!matches || matches.length === 0) {
+      return next();
+    }
+    const targetLocale = getLocaleByURL(request.url) || undefined;
+    const preload = preloadI18nForNavigation({
+      i18n: i18nextClient,
+      matches,
+      routeModules: window.__reactRouterRouteModules,
+      fallbackNS: i18nConfig.defaultNS,
+      targetLocale,
+    });
+    await Promise.all([next(), preload]);
+  },
+];
+
 export default function App() {
   const loaderData = useLoaderData<typeof loader>();
   const location = useLocation();
@@ -197,7 +231,7 @@ export default function App() {
       location.hash,
       nextLocale
     );
-    setLocale(nextLocale);
+    // 由 clientMiddleware 在目标语言命名空间加载完成后再切换，避免切语言瞬间露出原始键名
     navigate(target, { replace: true });
   };
 
@@ -279,12 +313,10 @@ export function ErrorBoundary() {
   const rootData = useRouteLoaderData<typeof loader>("root");
   const { i18n } = useTranslation("shell");
 
-  const initialLocale =
+  const locale =
     params.lng === "zh-CN" || params.lng === "en"
       ? params.lng
       : rootData?.locale || i18n.language || "zh-CN";
-
-  const [locale, setLocale] = useState(initialLocale);
   const [themePreference, setThemePreference] = useState<ThemePreference>(
     rootData?.themePreference ?? "system"
   );
@@ -309,7 +341,6 @@ export function ErrorBoundary() {
       location.hash,
       nextLocale
     );
-    setLocale(nextLocale);
     navigate(target, { replace: true });
   };
 
