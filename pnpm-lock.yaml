@@ -221,18 +221,12 @@ importers:
       copy-to-clipboard:
         specifier: ^4.0.2
         version: 4.0.2
-      dayjs:
-        specifier: ^1.11.10
-        version: 1.11.23
       express:
         specifier: ^5.3.0
         version: 5.3.0
       i18next:
         specifier: ^27.2.11
         version: 27.2.12(typescript@7.0.2)
-      i18next-browser-languagedetector:
-        specifier: ^8.3.1
-        version: 8.3.1
       i18next-fs-backend:
         specifier: ^2.7.3
         version: 2.7.4
@@ -369,10 +363,6 @@ packages:
     resolution: {integrity: sha512-zLFoY8ICIT25yZLAN+y6TwE6B2tCqS0N68EKlsIIaF+7l2uYt10aytozcrz8rd3NIyYSJmDPw1cGmsHj0ePprg==}
     engines: {node: '>=6.0.0'}
     hasBin: true
-
-  '@babel/runtime@7.29.19':
-    resolution: {integrity: sha512-+JezpAGYSxs8/Yd+4fNxF/LkLzqd/YXn6RGpTsU4peX1EhXkUUYJ/A4fgEDh74BRCaznV/1jaN7ovUS+xN/Hbg==}
-    engines: {node: '>=6.9.0'}
 
   '@babel/runtime@8.1.7':
     resolution: {integrity: sha512-x2lJOXFMNXl0gCy5Z94LBiqmnU/k4TavXkM1Qg9J73q+2il/uX2QBANgTN1mN5RwoonWeS+RmwjO5FaTSe3Sfw==}
@@ -1293,9 +1283,6 @@ packages:
   csstype@3.2.4:
     resolution: {integrity: sha512-PoKaoPzQapnEoqUSnHx1u6W6ku8CVEgKsnpmmzU3m1nwkidpPBQ8V/Zq2+bWNrsOKoKLwTGdbx6xF7BXP1zLVQ==}
 
-  dayjs@1.11.23:
-    resolution: {integrity: sha512-QDTCU0M0MxR3hQfnlDJfwekQiaanm1ubOD231u73WBckQ/fsamwRLiE2GBz6D3a/xF1NgfiDLJjXBa1hYOYTtQ==}
-
   debug@2.6.9:
     resolution: {integrity: sha512-bC7ElrdJaJnPbAP+1EotYvqZsb3ecl5wi6Bfi6BJTUcNowp6cvspg0jXznRTKDjm/E7AdgFBVeAPVMNcKGsHMA==}
     peerDependencies:
@@ -1484,9 +1471,6 @@ packages:
   http-errors@2.0.1:
     resolution: {integrity: sha512-4FbRdAX+bSdmo4AUFuS0WNiPz8NgFt+r8ThgNWmlrjQjt1Q7ZR9+zTlce2859x4KSXrwIsaeTqDoKQmtP8pLmQ==}
     engines: {node: '>= 0.8'}
-
-  i18next-browser-languagedetector@8.3.1:
-    resolution: {integrity: sha512-W7dfKWlmaxuy5zsKsu8vKm7SQ0R6T1Tw7XRMKCh3bt98q9m5Q73GKF1PiqtvcwzC+AZvfUCugbfcIYQkDfHeAg==}
 
   i18next-fs-backend@2.7.4:
     resolution: {integrity: sha512-hNy35/XnZk9rGB2qI6/soOQVLoPChJLc+u3w8uEj4jxovoY7gYvNfFel0hyswI8NJXtBeVxTTYnf0DjdLVhiIQ==}
@@ -2135,8 +2119,6 @@ snapshots:
   '@babel/parser@7.29.19':
     dependencies:
       '@babel/types': 7.29.18
-
-  '@babel/runtime@7.29.19': {}
 
   '@babel/runtime@8.1.7': {}
 
@@ -2811,8 +2793,6 @@ snapshots:
 
   csstype@3.2.4: {}
 
-  dayjs@1.11.23: {}
-
   debug@2.6.9:
     dependencies:
       ms: 2.0.0
@@ -3020,10 +3000,6 @@ snapshots:
       setprototypeof: 1.2.0
       statuses: 2.0.2
       toidentifier: 1.0.1
-
-  i18next-browser-languagedetector@8.3.1:
-    dependencies:
-      '@babel/runtime': 7.29.19
 
   i18next-fs-backend@2.7.4: {}
 
