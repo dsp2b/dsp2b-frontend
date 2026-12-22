@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import path from "node:path";
 import routes from "../routes.ts";
 import {
@@ -66,7 +66,26 @@ test("app/routes.ts 所有路由文件均存在且不占用 /api 前缀", () => 
     }
   };
   walk(routes);
-  assert.equal(seenFiles.length, 29);
+
+  const diskRouteFiles: string[] = [];
+  const scanDir = (dir: string, relPrefix: string) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const rel = `${relPrefix}/${entry.name}`;
+      if (entry.isDirectory()) {
+        scanDir(path.join(dir, entry.name), rel);
+      } else if (
+        /\.(ts|tsx)$/.test(entry.name) &&
+        !entry.name.endsWith(".server.ts") &&
+        !entry.name.endsWith(".test.ts")
+      ) {
+        diskRouteFiles.push(rel);
+      }
+    }
+  };
+  scanDir(path.join("app", "routes"), "routes");
+
+  assert.equal(new Set(seenFiles).size, seenFiles.length, "Duplicate route file in app/routes.ts");
+  assert.deepEqual([...seenFiles].sort(), [...diskRouteFiles].sort());
 });
 
 test("startOAuthFlow 把 return_to 写入签名 cookie，不放进第三方授权 URL", async () => {

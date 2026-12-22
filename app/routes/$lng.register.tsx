@@ -5,6 +5,7 @@ import {
   type AuthPageLoaderData,
   loadAuthPage,
 } from "~/components/auth/auth-page.server";
+import { buildPageMeta, robotsNoIndex } from "~/utils/seo";
 
 export const handle = {
   i18n: ["common", "ui", "shell", "auth"],
@@ -16,7 +17,11 @@ export async function loader({ request }: LoaderFunctionArgs) {
 
 export const meta: MetaFunction<typeof loader> = ({ loaderData }) => {
   const pageData = loaderData as AuthPageLoaderData | undefined;
-  return [{ title: `${pageData?.title || "DSP2B"} - DSP2B` }];
+  return buildPageMeta({
+    title: `${pageData?.title || "DSP2B"} - DSP2B`,
+    robots: robotsNoIndex(),
+    noindexOnly: true,
+  });
 };
 
 export default function RegisterPage() {

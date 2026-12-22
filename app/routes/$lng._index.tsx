@@ -14,12 +14,19 @@ import {
 } from "~/services/blueprint.server";
 import { FilterSheet, Filters } from "~/components/BlueprintFilters";
 import { BlueprintResults } from "~/components/BlueprintList";
+import { getLocale } from "~/utils/i18n";
 import {
   parseListQuery,
   toSearch,
   type ListQuery,
   type ListSort,
 } from "~/utils/list-query";
+import {
+  buildPageMeta,
+  buildWebsiteJsonLd,
+  normalizeOrigin,
+  robotsForHome,
+} from "~/utils/seo";
 import i18next from "~/i18next.server";
 
 export const handle = {
@@ -27,29 +34,70 @@ export const handle = {
 };
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
-  const t = await i18next.getFixedT(request);
-  const data = await blueprintList(request, { scope: "home" });
+  const locale = getLocale(request);
+  const origin = normalizeOrigin(process.env.APP_DOMAIN, request.url);
+  const [t, tSeo, data] = await Promise.all([
+    i18next.getFixedT(request),
+    i18next.getFixedT(request, "seo"),
+    blueprintList(request, { scope: "home" }),
+  ]);
   return json({
     ...data,
     pageTitle:
       data.currentPage > 1 ? t("page_n", { page: data.currentPage }) : "",
+    seo: {
+      origin,
+      locale,
+      description: tSeo("home_description"),
+      robots: robotsForHome(data.query, locale),
+    },
   });
 };
 
 export const meta: MetaFunction = ({ loaderData: rawData, matches }) => {
-  const loaderData = rawData as { pageTitle?: string } | undefined;
-  return [
-    {
-      title:
-        "DSP2B - " +
-        ((
-          matches[0]?.loaderData as
-            | { i18n?: { home_subtitle?: string } }
-            | undefined
-        )?.i18n?.home_subtitle || "") +
-        (loaderData?.pageTitle ? " - " + loaderData.pageTitle : ""),
-    },
-  ];
+  const loaderData = rawData as
+    | {
+        pageTitle?: string;
+        currentPage?: number;
+        seo?: {
+          origin: string;
+          locale: string;
+          description: string;
+          robots: string | null;
+        };
+      }
+    | undefined;
+  const homeSubtitle =
+    (
+      matches[0]?.loaderData as
+        | { i18n?: { home_subtitle?: string } }
+        | undefined
+    )?.i18n?.home_subtitle || "";
+  const title =
+    "DSP2B - " +
+    homeSubtitle +
+    (loaderData?.pageTitle ? " - " + loaderData.pageTitle : "");
+  const seo = loaderData?.seo;
+  if (!seo) {
+    return [{ title }];
+  }
+  return buildPageMeta({
+    title,
+    description: seo.description,
+    origin: seo.origin,
+    locale: seo.locale,
+    pathWithoutLocale: "",
+    page: loaderData?.currentPage,
+    robots: seo.robots,
+    ogType: "website",
+    jsonLd: [
+      buildWebsiteJsonLd({
+        origin: seo.origin,
+        locale: seo.locale,
+        description: seo.description,
+      }),
+    ],
+  });
 };
 
 function HomeLayout({

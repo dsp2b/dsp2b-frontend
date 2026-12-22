@@ -249,11 +249,19 @@ export function BlueprintResults({
     >
       {/* 结果栏：数量 + 已选条件芯片 + 排序 + 视图切换 */}
       <div className="flex flex-wrap items-center gap-2.5 md:gap-3">
-        <h1 className="text-lg font-semibold leading-tight text-foreground max-md:w-full">
-          {isLoading
-            ? t("loading_results")
-            : t("result_count", { count: formatCount(total, locale) })}
-        </h1>
+        {scope === "home" ? (
+          <h1 className="text-lg font-semibold leading-tight text-foreground max-md:w-full">
+            {isLoading
+              ? t("loading_results")
+              : t("result_count", { count: formatCount(total, locale) })}
+          </h1>
+        ) : (
+          <h2 className="text-lg font-semibold leading-tight text-foreground max-md:w-full">
+            {isLoading
+              ? t("loading_results")
+              : t("result_count", { count: formatCount(total, locale) })}
+          </h2>
+        )}
 
         {hasFilters && (
           <div className="flex flex-wrap items-center gap-2">

@@ -40,6 +40,7 @@ import { checkPasswordRules } from "~/utils/account-input";
 import { MAX_DESCRIPTION_LENGTH } from "~/utils/profile-input";
 import { buildLoginUrl } from "~/utils/return-to";
 import { pictureUrl } from "~/utils/upload-rules";
+import { buildPageMeta, robotsNoIndex } from "~/utils/seo";
 
 type OAuthProvider = "qq" | "discord";
 
@@ -103,7 +104,11 @@ export const loader: LoaderFunction = async ({ request }) => {
 
 export const meta: MetaFunction<typeof loader> = ({ loaderData }) => {
   const data = loaderData as LoaderData | undefined;
-  return [{ title: (data?.i18n?.title || "") + " - DSP2B" }];
+  return buildPageMeta({
+    title: (data?.i18n?.title || "") + " - DSP2B",
+    robots: robotsNoIndex(),
+    noindexOnly: true,
+  });
 };
 
 type ApiResponse = {

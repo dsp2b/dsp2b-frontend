@@ -4,6 +4,12 @@ import { BoxIcon, ExternalLinkIcon } from "lucide-react";
 import i18next from "~/i18next.server";
 import { Button } from "~/components/ui/button";
 import { json } from "~/utils/httputils";
+import { getLocale } from "~/utils/i18n";
+import {
+  buildPageMeta,
+  normalizeOrigin,
+  robotsNoIndex,
+} from "~/utils/seo";
 import { PREVIEW_IMAGE, tools } from "~/utils/tools";
 
 export const handle = {
@@ -11,21 +17,51 @@ export const handle = {
 };
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
-  const t = await i18next.getFixedT(request, "tools");
+  const locale = getLocale(request);
+  const origin = normalizeOrigin(process.env.APP_DOMAIN, request.url);
+  const [t, tSeo] = await Promise.all([
+    i18next.getFixedT(request, "tools"),
+    i18next.getFixedT(request, "seo"),
+  ]);
   return json({
     i18n: {
       tools: t("title"),
+    },
+    seo: {
+      origin,
+      locale,
+      description: tSeo("tools_description"),
+      robots: locale === "ach-UG" ? robotsNoIndex() : null,
     },
   });
 };
 
 export const meta: MetaFunction = ({ loaderData: rawData }) => {
-  const loaderData = rawData as { i18n?: { tools?: string } } | undefined;
-  return [
-    {
-      title: "DSP2B - " + (loaderData?.i18n?.tools || ""),
-    },
-  ];
+  const loaderData = rawData as
+    | {
+        i18n?: { tools?: string };
+        seo?: {
+          origin: string;
+          locale: string;
+          description: string;
+          robots: string | null;
+        };
+      }
+    | undefined;
+  const title = "DSP2B - " + (loaderData?.i18n?.tools || "");
+  const seo = loaderData?.seo;
+  if (!seo) {
+    return [{ title }];
+  }
+  return buildPageMeta({
+    title,
+    description: seo.description,
+    origin: seo.origin,
+    locale: seo.locale,
+    pathWithoutLocale: "/tools",
+    robots: seo.robots,
+    ogType: "website",
+  });
 };
 
 export default function Tools() {

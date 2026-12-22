@@ -111,11 +111,18 @@ import {
   groupMaterials,
   noProductReason,
   sprayNote,
-  stripMarkdown,
   type MaterialEntry,
   type NoProductReason,
   type SprayNoteKind,
 } from "~/utils/material-groups";
+import {
+  buildBlueprintDescription,
+  buildBlueprintJsonLd,
+  buildPageMeta,
+  normalizeOrigin,
+  robotsNoIndex,
+  toAbsoluteUrl,
+} from "~/utils/seo";
 import { useIsDesktop } from "~/lib/use-is-desktop";
 import { SYSTEM_TAG_KEYS } from "~/utils/blueprint-tag";
 import {
@@ -202,6 +209,12 @@ interface LoaderData {
   shareUrl: string;
   metaDescription: string;
   ogImage: string | null;
+  seo: {
+    origin: string;
+    locale: string;
+    mainProductNames: string[];
+    robots: string | null;
+  };
 }
 
 function parseDetailBuildings(raw: string | null | undefined): {
@@ -251,12 +264,6 @@ function parseDetailBuildings(raw: string | null | undefined): {
     .sort((a, b) => b.count - a.count || a.item_id - b.item_id);
 
   return { list, rawList, total };
-}
-
-function toAbsoluteUrl(domain: string, url: string): string {
-  if (/^https?:\/\//i.test(url)) return url;
-  if (!domain) return url;
-  return domain.replace(/\/+$/, "") + (url.startsWith("/") ? url : "/" + url);
 }
 
 export async function loader({ request, params }: LoaderFunctionArgs) {
@@ -372,7 +379,7 @@ export async function loader({ request, params }: LoaderFunctionArgs) {
   const firstImage = sources.find(
     (s): s is Extract<CoverSource, { kind: "image" }> => s.kind === "image"
   );
-  const domain = process.env.APP_DOMAIN || "";
+  const origin = normalizeOrigin(process.env.APP_DOMAIN, request.url);
   const locale = getLocale(request);
 
   const codeBytes = Buffer.byteLength(blueprint.blueprint || "", "utf8");
@@ -384,6 +391,32 @@ export async function loader({ request, params }: LoaderFunctionArgs) {
       ? blueprint.purpose
       : null;
   const traits = (blueprint.tag ?? []).filter((k) => SYSTEM_TRAIT_KEYS.has(k));
+
+  const normalizedProducts = products.map((p) => ({
+    item_id: p.item_id,
+    count: p.count,
+    role: p.role ?? null,
+    rate: p.rate ?? null,
+  }));
+  const metaDescription = buildBlueprintDescription({
+    title: blueprint.title,
+    description: blueprint.description,
+    purpose,
+    products: normalizedProducts,
+    areaWidth: blueprint.area_width ?? null,
+    areaHeight: blueprint.area_height ?? null,
+    areaCount: blueprint.area_count ?? null,
+    buildingTotal,
+    locale,
+  });
+  const mainProductNames = Array.from(
+    new Set(
+      normalizedProducts
+        .filter((p) => p.role === "main")
+        .sort((a, b) => (b.rate ?? -1) - (a.rate ?? -1))
+        .map((p) => itemName(p.item_id, locale))
+    )
+  );
 
   const payload: LoaderData = {
     blueprint: {
@@ -411,12 +444,7 @@ export async function loader({ request, params }: LoaderFunctionArgs) {
     codeBytes,
     pics,
     coverSources: sources,
-    products: products.map((p) => ({
-      item_id: p.item_id,
-      count: p.count,
-      role: p.role ?? null,
-      rate: p.rate ?? null,
-    })),
+    products: normalizedProducts,
     buildings,
     buildingTotal,
     sprayKind: sprayNote(rawList),
@@ -427,9 +455,15 @@ export async function loader({ request, params }: LoaderFunctionArgs) {
     isLike: Boolean(likeRow),
     isCollect: Boolean(collectRow),
     self: Boolean(user && user.id === blueprint.user_id),
-    shareUrl: toAbsoluteUrl(domain, `/${locale}/blueprint/${blueprint.id}`),
-    metaDescription: stripMarkdown(blueprint.description, 160),
-    ogImage: firstImage ? toAbsoluteUrl(domain, firstImage.url) : null,
+    shareUrl: toAbsoluteUrl(origin, `/${locale}/blueprint/${blueprint.id}`),
+    metaDescription,
+    ogImage: firstImage ? toAbsoluteUrl(origin, firstImage.url) : null,
+    seo: {
+      origin,
+      locale,
+      mainProductNames,
+      robots: locale === "ach-UG" ? robotsNoIndex() : null,
+    },
   };
 
   return json(payload);
@@ -441,20 +475,37 @@ export const meta: MetaFunction = ({ loaderData: rawData }) => {
     return [{ title: "DSP2B" }];
   }
   const title = `${data.blueprint.title} - DSP2B`;
-  const tags: Array<Record<string, string>> = [
-    { title },
-    { property: "og:title", content: data.blueprint.title },
-  ];
-  if (data.metaDescription) {
-    tags.push(
-      { name: "description", content: data.metaDescription },
-      { property: "og:description", content: data.metaDescription }
-    );
-  }
-  if (data.ogImage) {
-    tags.push({ property: "og:image", content: data.ogImage });
-  }
-  return tags;
+  return buildPageMeta({
+    title,
+    ogTitle: data.blueprint.title,
+    description: data.metaDescription,
+    origin: data.seo.origin,
+    locale: data.seo.locale,
+    pathWithoutLocale: `/blueprint/${data.blueprint.id}`,
+    robots: data.seo.robots,
+    ogType: "article",
+    ogImage: data.ogImage,
+    jsonLd: buildBlueprintJsonLd({
+      origin: data.seo.origin,
+      locale: data.seo.locale,
+      blueprint: {
+        id: data.blueprint.id,
+        title: data.blueprint.title,
+        gameVersion: data.blueprint.game_version,
+        copyCount: data.blueprint.copy_count,
+        createtime: data.blueprint.createtime,
+        updatetime: data.blueprint.updatetime,
+        user: {
+          id: data.blueprint.user.id,
+          username: data.blueprint.user.username,
+        },
+      },
+      description: data.metaDescription,
+      image: data.ogImage,
+      mainProductNames: data.seo.mainProductNames,
+      likeCount: data.likeCount,
+    }),
+  });
 };
 
 export function ErrorBoundary() {

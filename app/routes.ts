@@ -2,6 +2,9 @@ import { type RouteConfig, index, route } from "@react-router/dev/routes";
 
 export default [
   index("routes/_index.tsx"),
+  route("sitemap.xml", "routes/sitemap.xml.ts"),
+  route("robots.txt", "routes/robots.txt.ts"),
+  route("llms.txt", "routes/llms.txt.ts"),
   route("health", "routes/health.tsx"),
   route("upload", "routes/upload.tsx"),
   route("web-api/auth", "routes/web-api.auth.ts"),

@@ -23,6 +23,7 @@ import { LimitSvc } from "~/services/limit.server";
 import i18next from "~/i18next.server";
 import { getLocale, useLocale } from "~/utils/i18n";
 import { buildLoginUrl } from "~/utils/return-to";
+import { buildPageMeta, robotsNoIndex } from "~/utils/seo";
 
 import { collectionTree } from "~/services/collection.server";
 import {
@@ -230,12 +231,12 @@ export const action: ActionFunction = async ({ request, params }) => {
 export const handle = { i18n: ["common", "collection_edit", "ui"] };
 
 export const meta: MetaFunction = ({ loaderData: rawData }) => {
-  const loaderData = rawData as any;
-  return [
-    {
-      title: (loaderData?.i18n?.title || "") + " - DSP2B",
-    },
-  ];
+  const loaderData = rawData as { i18n?: { title?: string } } | undefined;
+  return buildPageMeta({
+    title: (loaderData?.i18n?.title || "") + " - DSP2B",
+    robots: robotsNoIndex(),
+    noindexOnly: true,
+  });
 };
 
 export const loader: LoaderFunction = async ({ request, params }) => {

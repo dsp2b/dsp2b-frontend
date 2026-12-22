@@ -29,6 +29,14 @@ import {
   toPublicUser,
 } from "~/utils/public-user";
 import { buildLoginUrl } from "~/utils/return-to";
+import { parseListQuery } from "~/utils/list-query";
+import {
+  buildPageMeta,
+  buildUserDescription,
+  normalizeOrigin,
+  robotsForUserPage,
+  toAbsoluteUrl,
+} from "~/utils/seo";
 import { ossFileUrl } from "~/utils/utils.server";
 
 export const handle = {
@@ -43,6 +51,15 @@ interface UserLayoutData {
   blueprintCount: number;
   collectionCount: number;
   metaCollection: string;
+  seo: {
+    origin: string;
+    locale: string;
+    description: string;
+    robots: string | null;
+    uid: string;
+    page: number;
+    ogImage: string | null;
+  };
 }
 
 export async function loader({ request, params }: LoaderFunctionArgs) {
@@ -83,12 +100,51 @@ export async function loader({ request, params }: LoaderFunctionArgs) {
   const pageUser = toPublicUser(row);
   pageUser.avatar = pageUser.avatar ? ossFileUrl(pageUser.avatar) : null;
 
+  const url = new URL(request.url);
+  const origin = normalizeOrigin(process.env.APP_DOMAIN, request.url);
+  const isCollectionTab =
+    url.pathname.endsWith("/collection") ||
+    url.pathname.endsWith("/collection/");
+  const rawPage = Number.parseInt(url.searchParams.get("page") || "1", 10);
+  const page = Number.isFinite(rawPage) && rawPage > 1 ? rawPage : 1;
+  const robots = isCollectionTab
+    ? robotsForUserPage(
+        {
+          hasUid: Boolean(params.uid),
+          collectionFilter: {
+            keyword: url.searchParams.get("keyword") || "",
+            view: url.searchParams.get("view") || "",
+          },
+        },
+        locale
+      )
+    : robotsForUserPage(
+        {
+          hasUid: Boolean(params.uid),
+          query: parseListQuery(url.searchParams, "user"),
+        },
+        locale
+      );
+
   const data: UserLayoutData = {
     pageUser,
     self,
     blueprintCount,
     collectionCount,
     metaCollection: tUser("tab_collections"),
+    seo: {
+      origin,
+      locale,
+      description: buildUserDescription({
+        blueprintCount,
+        collectionCount,
+        locale,
+      }),
+      robots,
+      uid: id,
+      page,
+      ogImage: pageUser.avatar ? toAbsoluteUrl(origin, pageUser.avatar) : null,
+    },
   };
 
   return json(data);
@@ -96,11 +152,31 @@ export async function loader({ request, params }: LoaderFunctionArgs) {
 
 export const meta: MetaFunction = ({ loaderData, location }) => {
   const data = loaderData as UserLayoutData | undefined;
-  let title = data?.pageUser?.username || "";
-  if (location.pathname.endsWith("/collection") && data?.metaCollection) {
-    title += ` - ${data.metaCollection}`;
+  const isCollectionTab =
+    location.pathname.endsWith("/collection") ||
+    location.pathname.endsWith("/collection/");
+  let titleBase = data?.pageUser?.username || "";
+  if (isCollectionTab && data?.metaCollection) {
+    titleBase += ` - ${data.metaCollection}`;
   }
-  return [{ title: title ? `${title} - DSP2B` : "DSP2B" }];
+  const title = titleBase ? `${titleBase} - DSP2B` : "DSP2B";
+  if (!data?.seo) {
+    return [{ title }];
+  }
+  return buildPageMeta({
+    title,
+    ogTitle: titleBase || "DSP2B",
+    description: data.seo.description,
+    origin: data.seo.origin,
+    locale: data.seo.locale,
+    pathWithoutLocale: isCollectionTab
+      ? `/user/${data.seo.uid}/collection`
+      : `/user/${data.seo.uid}`,
+    page: data.seo.page,
+    robots: data.seo.robots,
+    ogType: "profile",
+    ogImage: data.seo.ogImage,
+  });
 };
 
 export default function User() {

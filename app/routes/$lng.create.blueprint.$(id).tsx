@@ -76,6 +76,7 @@ import { json } from "~/utils/httputils";
 import { getLocale, useLocale } from "~/utils/i18n";
 import { itemIconPath } from "~/utils/item-name";
 import { VALID_PURPOSES } from "~/utils/list-query";
+import { buildPageMeta, robotsNoIndex } from "~/utils/seo";
 import {
   buildSavePayload,
   createInitialPublishState,
@@ -120,11 +121,11 @@ export const links: LinksFunction = () => [...markdownViewLinks()];
 
 export const meta: MetaFunction = ({ loaderData: rawData }) => {
   const loaderData = rawData as { i18n?: { title?: string } } | undefined;
-  return [
-    {
-      title: (loaderData?.i18n?.title || "") + " - DSP2B",
-    },
-  ];
+  return buildPageMeta({
+    title: (loaderData?.i18n?.title || "") + " - DSP2B",
+    robots: robotsNoIndex(),
+    noindexOnly: true,
+  });
 };
 
 function parseJsonSafe<T>(raw: string | null | undefined, fallback: T): T {

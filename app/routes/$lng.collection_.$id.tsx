@@ -59,6 +59,14 @@ import {
   type ListSort,
 } from "~/utils/list-query";
 import { ossFileUrl } from "~/utils/utils.server";
+import {
+  buildCollectionDescription,
+  buildCollectionJsonLd,
+  buildPageMeta,
+  normalizeOrigin,
+  robotsForCollectionDetail,
+  toAbsoluteUrl,
+} from "~/utils/seo";
 
 export const handle = {
   i18n: ["common", "list", "ui", "filter", "collection"],
@@ -92,6 +100,13 @@ interface CollectionDetailData {
   listData: BlueprintListResult;
   href: string;
   metaCollection: string;
+  seo: {
+    origin: string;
+    locale: string;
+    description: string;
+    ogImage: string | null;
+    robots: string | null;
+  };
 }
 
 export async function loader({ request, params }: LoaderFunctionArgs) {
@@ -163,8 +178,23 @@ export async function loader({ request, params }: LoaderFunctionArgs) {
 
   const facets = facetCounts(scope, query);
   const locale = getLocale(request);
-  const domain = process.env.APP_DOMAIN || "";
-  const href = `${domain}/${locale}/collection/${col.id}`;
+  const origin = normalizeOrigin(process.env.APP_DOMAIN, request.url);
+  const href = toAbsoluteUrl(origin, `/${locale}/collection/${col.id}`);
+  const topItemIds = facets.items.slice(0, 5).map((item) => item.itemId);
+  const seoDescription = buildCollectionDescription({
+    description: col.description,
+    blueprintCount: facets.scopeTotal,
+    topItemIds,
+    locale,
+  });
+  let firstCoverUrl: string | null = null;
+  for (const bp of listData.list) {
+    const img = bp.cover_sources.find((s) => s.kind === "image");
+    if (img && img.kind === "image") {
+      firstCoverUrl = img.url;
+      break;
+    }
+  }
 
   const data: CollectionDetailData = {
     collection: {
@@ -188,6 +218,16 @@ export async function loader({ request, params }: LoaderFunctionArgs) {
     listData,
     href,
     metaCollection: tCol("meta_collection"),
+    seo: {
+      origin,
+      locale,
+      description: seoDescription,
+      ogImage: firstCoverUrl ? toAbsoluteUrl(origin, firstCoverUrl) : null,
+      robots: robotsForCollectionDetail(
+        { isPublic: col.public === 1, query },
+        locale
+      ),
+    },
   };
 
   return json(data);
@@ -198,11 +238,43 @@ export const meta: MetaFunction = ({ loaderData }) => {
   if (!data) {
     return [{ title: "DSP2B" }];
   }
-  return [
-    {
-      title: `${data.collection.title} - ${data.metaCollection} - DSP2B`,
-    },
-  ];
+  const title = `${data.collection.title} - ${data.metaCollection} - DSP2B`;
+  return buildPageMeta({
+    title,
+    ogTitle: data.collection.title,
+    description: data.seo.description,
+    origin: data.seo.origin,
+    locale: data.seo.locale,
+    pathWithoutLocale: `/collection/${data.collection.id}`,
+    page: data.listData.currentPage,
+    robots: data.seo.robots,
+    ogType: "website",
+    ogImage: data.seo.ogImage,
+    jsonLd: data.collection.isPublic
+      ? buildCollectionJsonLd({
+          origin: data.seo.origin,
+          locale: data.seo.locale,
+          collection: {
+            id: data.collection.id,
+            title: data.collection.title,
+            updatedAt: data.collection.updatedAt,
+            user: {
+              id: data.collection.user.id,
+              username: data.collection.user.username,
+            },
+          },
+          description: data.seo.description,
+          image: data.seo.ogImage,
+          totalBlueprints: data.facets.scopeTotal,
+          items: data.listData.list.map((bp) => ({
+            id: bp.id,
+            title: bp.title,
+          })),
+          startPosition:
+            (data.listData.currentPage - 1) * data.listData.pageSize + 1,
+        })
+      : [],
+  });
 };
 
 function formatDate(iso: string, locale: string): string {

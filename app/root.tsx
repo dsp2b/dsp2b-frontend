@@ -123,7 +123,16 @@ export const loader = async ({ request }: { request: Request }) => {
 };
 
 export const meta: MetaFunction<typeof loader> = ({ loaderData }) => {
-  return [{ title: (loaderData?.i18n?.home_subtitle || "") + " - DSP2B" }];
+  const tags: Array<{ title: string } | { name: string; content: string }> = [
+    { title: (loaderData?.i18n?.home_subtitle || "") + " - DSP2B" },
+  ];
+  if (loaderData?.i18n?.home_page_description) {
+    tags.push({
+      name: "description",
+      content: loaderData.i18n.home_page_description,
+    });
+  }
+  return tags;
 };
 
 export let handle = {
@@ -253,10 +262,6 @@ export default function App() {
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
         <Meta />
-        <meta
-          name="description"
-          content={loaderData.i18n.home_page_description}
-        />
         <meta name="keywords" content={loaderData.i18n.home_page_keyword} />
         <Links />
         <script
