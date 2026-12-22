@@ -518,7 +518,12 @@ export function BlueprintResults({
               selectedItem={selectedItem}
               priority={idx === 0}
               t={t}
-              className={idx >= 2 ? "cv-auto-card-mobile" : undefined}
+              className={
+                // 蓝图集详情的标题区较高，手机上第一张卡片已在首屏之外
+                idx >= 2 || scope === "collection"
+                  ? "cv-auto-card-mobile"
+                  : undefined
+              }
             />
           ))}
           {/* 首屏以下卡片按小批次包裹 Suspense，允许 React 19 并发水合在批次间让出主线程；

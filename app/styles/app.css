@@ -207,16 +207,19 @@ input[type="search"]:not([role="combobox"])::-webkit-search-cancel-button {
 }
 
 @layer components {
-	/* 屏外蓝图卡片跳过布局与绘制，保持固定近似高度避免滚动条抖动 */
+	/* 屏外蓝图卡片跳过布局与绘制，保持固定近似高度避免滚动条抖动；
+	   留 4px 裁剪余量，否则封面描边和按钮焦点环会被卡片边界裁掉 */
 	.cv-auto-card {
 		content-visibility: auto;
+		overflow-clip-margin: 4px;
 		contain-intrinsic-size: auto 360px;
 	}
 
-	/* 手机单列布局从第 3 张起即在首屏之外，桌面端前 6 张在首屏内不启用以免裁切阴影环 */
+	/* 手机单列布局首屏外的卡片同样跳过，桌面端前 6 张在首屏内不启用 */
 	@media (width < 51.3125rem) {
 		.cv-auto-card-mobile {
 			content-visibility: auto;
+			overflow-clip-margin: 4px;
 			contain-intrinsic-size: auto 360px;
 		}
 	}
