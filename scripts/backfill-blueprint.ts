@@ -35,6 +35,11 @@ import {
   type BackfillParsedEntry,
   type BackfillReason,
 } from "../app/utils/backfill-decision.ts";
+import {
+  buildBackfillUpdateCommand,
+  buildRestoreUpdateCommand,
+  type BackfillLockSnapshot,
+} from "../app/utils/backfill-lock.ts";
 import { SYSTEM_TAGS, SYSTEM_TAG_KEYS } from "../app/utils/blueprint-tag.ts";
 
 const BATCH_SIZE = 200;
@@ -114,7 +119,7 @@ type BackupTagDefRecord = {
   docs: Record<string, unknown>[];
 };
 
-type BackupBlueprintRecord = {
+export type BackupBlueprintRecord = {
   type: "blueprint";
   id: string;
   raw_id: unknown;
@@ -193,6 +198,10 @@ export function sha256Hex(text: string): string {
   return createHash("sha256").update(text, "utf8").digest("hex");
 }
 
+function createPrisma(datasourceUrl?: string): PrismaClient {
+  return new PrismaClient(datasourceUrl ? { datasourceUrl } : undefined);
+}
+
 export class ChangedDuringRunError extends Error {
   constructor(id: string) {
     super(`蓝图在回填期间被修改：${id}`);
@@ -236,11 +245,11 @@ export function buildBatchBackup<T extends { row: { id: string }; codeHash: stri
   rawBpById: ReadonlyMap<string, Record<string, unknown>>,
   rawProductsByBpId: ReadonlyMap<string, Record<string, unknown>[]>
 ): {
-  backedUp: T[];
+  backedUp: { item: T; rawDoc: Record<string, unknown> }[];
   missing: T[];
   records: BackupBlueprintRecord[];
 } {
-  const backedUp: T[] = [];
+  const backedUp: { item: T; rawDoc: Record<string, unknown> }[] = [];
   const missing: T[] = [];
   const records: BackupBlueprintRecord[] = [];
 
@@ -269,7 +278,7 @@ export function buildBatchBackup<T extends { row: { id: string }; codeHash: stri
       unset,
       products: rawProductsByBpId.get(item.row.id) ?? [],
     });
-    backedUp.push(item);
+    backedUp.push({ item, rawDoc });
   }
 
   return { backedUp, missing, records };
@@ -290,16 +299,17 @@ const CONFLICT_RETRY_DELAYS_MS = [100, 300, 1000, 2000, 5000, 10000];
 
 /**
  * 某一行正被另一个事务占用时（作者正在保存，或上次被强行中断、数据库还没回滚）等一会儿再写。
- * 每次重跑都重新核对代码和 updatetime，不会覆盖别人刚写入的内容。
+ * 每次重跑都拿同一份原始快照重新核对代码和 updatetime，不会覆盖别人刚写入的内容。
  */
-async function applyBlueprintWithRetry(
+export async function applyBlueprintWithRetry(
   prisma: PrismaClient,
-  row: { id: string; blueprint: string; updatetime: Date },
+  row: { id: string },
+  snapshot: BackfillLockSnapshot,
   next: BackfillNextState
 ): Promise<"applied" | "changed_during_run"> {
   for (let attempt = 0; ; attempt++) {
     try {
-      return await applyBlueprintInTransaction(prisma, row, next);
+      return await applyBlueprintInTransaction(prisma, row, snapshot, next);
     } catch (err) {
       const delay = CONFLICT_RETRY_DELAYS_MS[attempt];
       if ((err as { code?: unknown } | null)?.code !== "P2034" || delay === undefined) {
@@ -312,31 +322,19 @@ async function applyBlueprintWithRetry(
 
 async function applyBlueprintInTransaction(
   prisma: PrismaClient,
-  row: { id: string; blueprint: string; updatetime: Date },
+  row: { id: string },
+  snapshot: BackfillLockSnapshot,
   next: BackfillNextState
 ): Promise<"applied" | "changed_during_run"> {
   try {
     await prisma.$transaction(async (tx) => {
-      // 乐观锁：只有蓝图代码和 updatetime 仍与读取时一致才写入，防止覆盖并发编辑
-      const res = await tx.blueprint.updateMany({
-        where: {
-          id: row.id,
-          blueprint: row.blueprint,
-          updatetime: row.updatetime,
-        },
-        data: {
-          purpose: next.purpose,
-          area_width: next.area_width,
-          area_height: next.area_height,
-          area_count: next.area_count,
-          tag: next.tag,
-          tags_id: next.tags_id,
-          buildings: next.buildings,
-          stack: next.stack,
-          edited: next.edited,
-        },
-      });
-      if (res.count !== 1) {
+      // 乐观锁：代码和 updatetime 仍与读到的原始快照一致才写入，防止覆盖并发编辑。
+      // 必须走原始命令：类型化 updateMany 会把 updatetime 条件写成 Timestamp，Date 存法永远不命中
+      const reply = (await tx.$runCommandRaw(
+        buildBackfillUpdateCommand(snapshot, next)
+      )) as Record<string, unknown>;
+      assertRawWriteOk(reply, `update blueprint(${row.id})`);
+      if (reply.n !== 1) {
         throw new ChangedDuringRunError(row.id);
       }
       await tx.blueprint_product.deleteMany({
@@ -585,7 +583,7 @@ async function readExportedHashes(
 }
 
 async function runExport(outPath: string): Promise<void> {
-  const prisma = new PrismaClient();
+  const prisma = createPrisma();
   const stream = createWriteStream(outPath, { encoding: "utf8" });
   let count = 0;
 
@@ -720,13 +718,15 @@ async function recountTagDefUsage(prisma: PrismaClient): Promise<void> {
   }
 }
 
-async function runReportOrApply(opts: {
+export async function runReportOrApply(opts: {
   mode: "report" | "apply";
   parsedPath: string;
   exportedPath?: string;
   backupPath?: string;
   outPath?: string;
-}): Promise<void> {
+  // 测试时指向专门的测试库；缺省用 DATABASE_URL
+  datasourceUrl?: string;
+}): Promise<BackfillReport> {
   const { parsedMap, inlineHashes } = await readParsedJsonl(opts.parsedPath);
 
   const hashMap = new Map<string, string>(inlineHashes);
@@ -773,7 +773,7 @@ async function runReportOrApply(opts: {
     }
   }
 
-  const prisma = new PrismaClient();
+  const prisma = createPrisma(opts.datasourceUrl);
   const report = createEmptyReport(opts.mode);
 
   const recordSkipped = (
@@ -950,12 +950,28 @@ async function runReportOrApply(opts: {
           }
         }
 
+        // 决定是按 Prisma 读到的行算的。读行之后、快照读回之前若被作者保存过（updatetime 变了），
+        // 快照里已是作者的新数据而决定还是旧的，这种不写：再读一次类型化 updatetime 与读到的行比对
+        const freshRows = await prisma.blueprint.findMany({
+          where: { id: { in: batchToApply.map((item) => item.row.id) } },
+          select: { id: true, updatetime: true },
+        });
+        const freshUpdatetimeById = new Map(freshRows.map((r) => [r.id, r.updatetime.getTime()]));
+        const stableItems: typeof batchToApply = [];
+        for (const item of batchToApply) {
+          if (freshUpdatetimeById.get(item.row.id) === item.row.updatetime.getTime()) {
+            stableItems.push(item);
+          } else {
+            recordSkipped(item.row, "changed_during_run");
+          }
+        }
+
         // 只为确实拿到原始文档的蓝图写备份并执行事务，没拿到原始文档的一律跳过
         const {
           backedUp: backedUpItems,
           missing: missingBackupItems,
           records: backupRecords,
-        } = buildBatchBackup(batchToApply, rawBpById, rawProductsByBpId);
+        } = buildBatchBackup(stableItems, rawBpById, rawProductsByBpId);
 
         for (const item of missingBackupItems) {
           recordSkipped(item.row, "missing_backup_doc");
@@ -967,10 +983,15 @@ async function runReportOrApply(opts: {
           fsyncSync(backupFd);
         }
 
-        for (const { row, decision } of backedUpItems) {
+        for (const { item: { row, decision }, rawDoc } of backedUpItems) {
           const next = decision.next!;
           try {
-            const outcome = await applyBlueprintWithRetry(prisma, row, next);
+            const outcome = await applyBlueprintWithRetry(
+              prisma,
+              row,
+              { _id: rawDoc._id, blueprint: row.blueprint, updatetime: rawDoc.updatetime },
+              next
+            );
             if (outcome === "changed_during_run") {
               recordSkipped(row, "changed_during_run");
               continue;
@@ -1012,6 +1033,7 @@ async function runReportOrApply(opts: {
     if (opts.mode === "apply" && report.actions.errors > 0) {
       process.exitCode = 1;
     }
+    return report;
   } finally {
     if (backupFd !== null) {
       closeSync(backupFd);
@@ -1020,12 +1042,119 @@ async function runReportOrApply(opts: {
   }
 }
 
-async function runRestore(backupPath: string, force: boolean): Promise<void> {
+type RestoreSummary = {
+  restoredBlueprints: number;
+  restoredProducts: number;
+  restoredTagDefs: number;
+  errors: number;
+  skippedEdited: { id: string; reason: string }[];
+};
+
+export type RestoreRecordOutcome = "restored" | { skipped: string };
+
+/**
+ * 按备份记录还原一张蓝图。currentDoc 是预检时读到的当前文档；不加 force 时写入以它为锁，
+ * 预检之后被作者改过（代码或 updatetime 变化）的落空并跳过，不会覆盖作者的新编辑。
+ */
+export async function restoreBlueprintRecord(
+  prisma: PrismaClient,
+  record: BackupBlueprintRecord,
+  currentDoc: Record<string, unknown> | null,
+  force: boolean
+): Promise<RestoreRecordOutcome> {
+  if (!currentDoc) {
+    throw new Error(`蓝图不存在，无法还原：${record.id}`);
+  }
+
+  const currentCodeHash = sha256Hex(String(currentDoc.blueprint ?? ""));
+  const codeDiffers =
+    typeof record.code_hash === "string" && currentCodeHash !== record.code_hash;
+  const timeDiffers =
+    record.updatetime !== undefined &&
+    JSON.stringify(currentDoc.updatetime) !== JSON.stringify(record.updatetime);
+
+  if (!force && (codeDiffers || timeDiffers)) {
+    return {
+      skipped:
+        codeDiffers && timeDiffers
+          ? "蓝图代码与 updatetime 均已变化"
+          : codeDiffers
+            ? "蓝图代码已变化"
+            : "updatetime 已变化",
+    };
+  }
+
+  // 先还原 blueprint（不动 blueprint 代码和 updatetime，因此中途中断可安全重跑）
+  const updateOp: Record<string, unknown> = {};
+  if (Object.keys(record.set).length > 0) {
+    updateOp.$set = record.set;
+  }
+  if (record.unset.length > 0) {
+    const unsetMap: Record<string, string> = {};
+    for (const field of record.unset) {
+      unsetMap[field] = "";
+    }
+    updateOp.$unset = unsetMap;
+  }
+  if (Object.keys(updateOp).length > 0) {
+    const reply = await runRawWrite(
+      prisma,
+      buildRestoreUpdateCommand(
+        record,
+        updateOp as Prisma.InputJsonObject,
+        force
+          ? null
+          : { _id: record.raw_id, blueprint: currentDoc.blueprint, updatetime: currentDoc.updatetime }
+      ),
+      `update blueprint(${record.id})`,
+      force ? { exactN: 1 } : undefined
+    );
+    if (reply.n !== 1) {
+      return { skipped: "还原期间蓝图代码或 updatetime 已变化" };
+    }
+  }
+
+  // 再清空并写回原 blueprint_product（携带原 _id 与 createtime，重复执行结果完全一致）
+  await runRawWrite(
+    prisma,
+    {
+      delete: "blueprint_product",
+      deletes: [
+        {
+          q: { blueprint_id: record.raw_id as Prisma.InputJsonValue },
+          limit: 0,
+        },
+      ],
+    },
+    `delete blueprint_product(${record.id})`,
+    { minN: 0 }
+  );
+
+  if (record.products.length > 0) {
+    await runRawWrite(
+      prisma,
+      {
+        insert: "blueprint_product",
+        documents: record.products as Prisma.InputJsonValue[],
+      },
+      `insert blueprint_product(${record.id})`,
+      { exactN: record.products.length }
+    );
+  }
+
+  return "restored";
+}
+
+export async function runRestore(
+  backupPath: string,
+  force: boolean,
+  datasourceUrl?: string
+): Promise<RestoreSummary> {
   if (!existsSync(backupPath)) {
     throw new Error(`找不到备份文件：${backupPath}`);
   }
 
-  const prisma = new PrismaClient();
+  const prisma = createPrisma(datasourceUrl);
   let restoredBlueprints = 0;
   let restoredProducts = 0;
   let restoredTagDefs = 0;
@@ -1059,95 +1188,20 @@ async function runRestore(backupPath: string, force: boolean): Promise<void> {
       if (record.type !== "blueprint") continue;
 
       try {
-        // 先检查蓝图当前代码与 updatetime，防止覆盖回填后作者的新编辑
+        // 预检时读到的当前文档会作为还原写入的锁
         const currentDocs = await findAllRaw(
           prisma,
           "blueprint",
           { _id: record.raw_id as Prisma.InputJsonValue },
           { _id: 1, blueprint: 1, updatetime: 1 }
         );
-        const currentDoc = currentDocs[0];
-        if (!currentDoc) {
-          throw new Error(`蓝图不存在，无法还原：${record.id}`);
+        const outcome = await restoreBlueprintRecord(prisma, record, currentDocs[0] ?? null, force);
+        if (outcome === "restored") {
+          restoredBlueprints++;
+          restoredProducts += record.products.length;
+        } else {
+          skippedEdited.push({ id: record.id, reason: outcome.skipped });
         }
-
-        const currentCodeHash = sha256Hex(String(currentDoc.blueprint ?? ""));
-        const codeDiffers =
-          typeof record.code_hash === "string" && currentCodeHash !== record.code_hash;
-        const timeDiffers =
-          record.updatetime !== undefined &&
-          JSON.stringify(currentDoc.updatetime) !== JSON.stringify(record.updatetime);
-
-        if (!force && (codeDiffers || timeDiffers)) {
-          const reason =
-            codeDiffers && timeDiffers
-              ? "蓝图代码与 updatetime 均已变化"
-              : codeDiffers
-                ? "蓝图代码已变化"
-                : "updatetime 已变化";
-          skippedEdited.push({ id: record.id, reason });
-          continue;
-        }
-
-        // 先还原 blueprint（不动 blueprint 代码和 updatetime，因此中途中断可安全重跑）
-        const updateOp: Record<string, unknown> = {};
-        if (Object.keys(record.set).length > 0) {
-          updateOp.$set = record.set;
-        }
-        if (record.unset.length > 0) {
-          const unsetMap: Record<string, string> = {};
-          for (const field of record.unset) {
-            unsetMap[field] = "";
-          }
-          updateOp.$unset = unsetMap;
-        }
-        if (Object.keys(updateOp).length > 0) {
-          await runRawWrite(
-            prisma,
-            {
-              update: "blueprint",
-              updates: [
-                {
-                  q: { _id: record.raw_id as Prisma.InputJsonValue },
-                  u: updateOp as Prisma.InputJsonObject,
-                },
-              ],
-            },
-            `update blueprint(${record.id})`,
-            { exactN: 1 }
-          );
-        }
-
-        // 再清空并写回原 blueprint_product（携带原 _id 与 createtime，重复执行结果完全一致）
-        await runRawWrite(
-          prisma,
-          {
-            delete: "blueprint_product",
-            deletes: [
-              {
-                q: { blueprint_id: record.raw_id as Prisma.InputJsonValue },
-                limit: 0,
-              },
-            ],
-          },
-          `delete blueprint_product(${record.id})`,
-          { minN: 0 }
-        );
-
-        if (record.products.length > 0) {
-          await runRawWrite(
-            prisma,
-            {
-              insert: "blueprint_product",
-              documents: record.products as Prisma.InputJsonValue[],
-            },
-            `insert blueprint_product(${record.id})`,
-            { exactN: record.products.length }
-          );
-        }
-
-        restoredBlueprints++;
-        restoredProducts += record.products.length;
       } catch (err) {
         errors++;
         const message = err instanceof Error ? err.message : String(err);
@@ -1200,6 +1254,7 @@ async function runRestore(backupPath: string, force: boolean): Promise<void> {
     if (errors > 0) {
       process.exitCode = 1;
     }
+    return { restoredBlueprints, restoredProducts, restoredTagDefs, errors, skippedEdited };
   } finally {
     await prisma.$disconnect();
   }
