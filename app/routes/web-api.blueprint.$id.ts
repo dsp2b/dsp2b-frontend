@@ -3,6 +3,7 @@ import { ErrBuleprint, ErrCollection, ErrUser } from "~/code/user";
 import prisma from "~/db.server";
 import { authenticator } from "~/services/auth.server";
 import { deleteBlueprint, postLike } from "~/services/blueprint.server";
+import { saveCollect } from "~/services/collection-lock.server";
 import { isValidBlueprintId } from "~/utils/cors";
 import {
   buildCollectionTree,
@@ -19,79 +20,6 @@ import { json, success } from "~/utils/httputils";
 import { jsonData, notifyCollectionUpdate } from "~/utils/utils.server";
 import i18next from "~/i18next.server";
 import { validateReplaceBody } from "~/utils/replace";
-
-const MAX_BLUEPRINTS_PER_COLLECTION = 100;
-
-class CollectionFullError extends Error {}
-class CollectionMissingError extends Error {}
-
-/**
- * 一次保存全部勾选变化；任何一个蓝图集超过上限就全部不生效并返回 "full"。
- * 库里没有唯一索引，所以先占住蓝图集这条记录：同时收藏到同一个蓝图集的请求会写冲突（P2034）并重跑，
- * 不会插入重复行，也不会一起越过上限。
- */
-async function saveCollect(
-  blueprintId: string,
-  addIds: string[],
-  removeIds: string[]
-): Promise<"ok" | "full" | "missing"> {
-  for (let attempt = 1; ; attempt++) {
-    try {
-      await prisma.$transaction(async (tx) => {
-        for (const cid of addIds) {
-          // 先改成别的值再改回去：写入相同的值不算修改，占不住这条记录
-          const col = await tx.collection.findUnique({
-            where: { id: cid },
-            select: { updatetime: true },
-          });
-          if (!col) {
-            throw new CollectionMissingError();
-          }
-          for (const value of [new Date(0), col.updatetime]) {
-            await tx.collection.update({
-              where: { id: cid },
-              data: { updatetime: value },
-              select: { id: true },
-            });
-          }
-          const existing = await tx.blueprint_collection.findFirst({
-            where: { blueprint_id: blueprintId, collection_id: cid },
-            select: { id: true },
-          });
-          if (existing) continue;
-          const count = await tx.blueprint_collection.count({
-            where: { collection_id: cid },
-          });
-          if (count >= MAX_BLUEPRINTS_PER_COLLECTION) {
-            throw new CollectionFullError();
-          }
-          await tx.blueprint_collection.create({
-            data: { blueprint_id: blueprintId, collection_id: cid },
-          });
-        }
-        if (removeIds.length > 0) {
-          await tx.blueprint_collection.deleteMany({
-            where: {
-              blueprint_id: blueprintId,
-              collection_id: { in: removeIds },
-            },
-          });
-        }
-      });
-      return "ok";
-    } catch (err) {
-      if (err instanceof CollectionFullError) return "full";
-      if (err instanceof CollectionMissingError) return "missing";
-      if ((err as { code?: unknown } | null)?.code !== "P2034" || attempt >= 10) {
-        throw err;
-      }
-      // 加随机量错开，否则几个请求会一起重跑、一起再冲突
-      await new Promise((resolve) =>
-        setTimeout(resolve, attempt * 20 * (0.5 + Math.random()))
-      );
-    }
-  }
-}
 
 export async function loader({ request, params }: LoaderFunctionArgs) {
   const id = params["id"];
@@ -346,6 +274,7 @@ export async function action({ request, params }: ActionFunctionArgs) {
           }
 
           const saveStatus = await saveCollect(
+            prisma,
             blueprint.id,
             Array.from(addIds),
             Array.from(removeIds)

@@ -11,6 +11,7 @@ import {
   type Building,
   type Icons,
 } from "~/services/blueprint.server";
+import { lockCollectionRow } from "~/services/collection-lock.server";
 import { ensureSystemTagRows, recountTagUsage } from "~/services/tag.server";
 import {
   BLUEPRINT_INPUT_ERR_CODE,
@@ -546,19 +547,9 @@ export async function saveBlueprint(
             if (addedCollections.length > 0) {
               // 事务内占住目标蓝图集并再次校验上限，避免并发保存越过 100 张限制
               for (const cid of addedCollections) {
-                const col = await tx.collection.findUnique({
-                  where: { id: cid },
-                  select: { updatetime: true },
-                });
-                if (!col) {
+                const locked = await lockCollectionRow(tx, cid);
+                if (!locked) {
                   throw new CollectionInvalidError();
-                }
-                for (const value of [new Date(0), col.updatetime]) {
-                  await tx.collection.update({
-                    where: { id: cid },
-                    data: { updatetime: value },
-                    select: { id: true },
-                  });
                 }
                 const existingLink = await tx.blueprint_collection.findFirst({
                   where: { blueprint_id: bpId, collection_id: cid },
