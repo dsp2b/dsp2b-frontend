@@ -1,5 +1,3 @@
-import { toast } from "sonner";
-
 export type NotifyKind = "success" | "error" | "info";
 
 const FLASH_STORAGE_KEY = "dsp2b:flash-notify";
@@ -9,25 +7,68 @@ type FlashPayload = {
   message: string;
 };
 
-function dispatch(kind: NotifyKind, message: string) {
-  if (kind === "success") {
-    toast.success(message);
-  } else if (kind === "error") {
-    toast.error(message);
-  } else {
-    toast.info(message);
+let toasterActivated = false;
+let activateToasterListener: (() => void) | null = null;
+let toasterReady = false;
+let resolveToasterReady: (() => void) | null = null;
+let toasterReadyPromise: Promise<void> | null = null;
+
+function ensureToasterReady(): Promise<void> {
+  if (toasterReady) return Promise.resolve();
+  toasterActivated = true;
+  activateToasterListener?.();
+  if (!toasterReadyPromise) {
+    toasterReadyPromise = new Promise<void>((resolve) => {
+      resolveToasterReady = resolve;
+    });
   }
+  return toasterReadyPromise;
+}
+
+/** 供 MainLayout 订阅：首次真正弹出提示时再挂载 Toaster，避免首屏加载 sonner */
+export function subscribeToasterActivation(listener: () => void): () => void {
+  activateToasterListener = listener;
+  if (toasterActivated) {
+    listener();
+  }
+  return () => {
+    if (activateToasterListener === listener) {
+      activateToasterListener = null;
+    }
+  };
+}
+
+/** 供懒加载的 Toaster 挂载完成后通知，确保首条提示不丢失 */
+export function markToasterReady(): void {
+  toasterReady = true;
+  resolveToasterReady?.();
+  resolveToasterReady = null;
+}
+
+function dispatch(kind: NotifyKind, message: string) {
+  if (typeof window === "undefined") return;
+  void Promise.all([import("sonner"), ensureToasterReady()]).then(
+    ([{ toast }]) => {
+      if (kind === "success") {
+        toast.success(message);
+      } else if (kind === "error") {
+        toast.error(message);
+      } else {
+        toast.info(message);
+      }
+    }
+  );
 }
 
 export const notify = {
   success(message: string) {
-    toast.success(message);
+    dispatch("success", message);
   },
   error(message: string) {
-    toast.error(message);
+    dispatch("error", message);
   },
   info(message: string) {
-    toast.info(message);
+    dispatch("info", message);
   },
   /** 全页跳转前暂存一条提示，目标页加载后只弹出一次 */
   next(kind: NotifyKind, message: string) {

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigation } from "react-router";
 import { useTranslation } from "react-i18next";
 import { Folder, Search, SlidersHorizontal, X } from "lucide-react";
@@ -11,15 +11,17 @@ import {
 } from "~/components/CollectionTree";
 import { ItemIcon } from "~/components/ItemIcon";
 import { Button } from "~/components/ui/button";
-import {
-  Sheet,
-  SheetContent,
-  SheetFooter,
-  SheetHeader,
-  SheetTitle,
-  SheetTrigger,
-} from "~/components/ui/sheet";
-import { Spinner } from "~/components/ui/spinner";
+
+const LazyScopedFilterDrawer = lazy(() =>
+  import("./ScopedSheets").then((m) => ({ default: m.ScopedFilterDrawer }))
+);
+const LazyScopedDirDrawer = lazy(() =>
+  import("./ScopedSheets").then((m) => ({ default: m.ScopedDirDrawer }))
+);
+
+function preloadScopedSheets() {
+  void import("./ScopedSheets");
+}
 import { formatCount } from "~/utils/card-summary";
 import type { FacetTreeNode, ScopedFacets } from "~/utils/collection-scope";
 import {
@@ -407,7 +409,9 @@ export function ScopedFilters({
   const locale = useLocale();
   const navigation = useNavigation();
 
+  const [dirSheetActivated, setDirSheetActivated] = useState(false);
   const [dirSheetOpen, setDirSheetOpen] = useState(false);
+  const [filterSheetActivated, setFilterSheetActivated] = useState(false);
   const [filterSheetOpen, setFilterSheetOpen] = useState(false);
 
   const isLoading = navigation.state === "loading";
@@ -489,22 +493,26 @@ export function ScopedFilters({
     );
   }
 
-  // 移动端筛选底部面板（复用 Sheet 结构与实时数量）
+  // 移动端筛选底部面板（首次点击时按需加载 Sheet，减轻首屏 JS 体积）
   const mobileFilterButton = hasFacetControls ? (
-    <Sheet open={filterSheetOpen} onOpenChange={setFilterSheetOpen}>
-      <SheetTrigger
-        render={
-          <Button
-            type="button"
-            variant="outline"
-            className="gap-1.5 min-[75rem]:hidden"
-            aria-label={
-              activeCount > 0
-                ? tFilter("filter_button_active", { count: activeCount })
-                : tFilter("filter_button")
-            }
-          />
+    <>
+      <Button
+        type="button"
+        variant="outline"
+        className="gap-1.5 min-[75rem]:hidden"
+        aria-haspopup="dialog"
+        aria-expanded={filterSheetOpen}
+        aria-label={
+          activeCount > 0
+            ? tFilter("filter_button_active", { count: activeCount })
+            : tFilter("filter_button")
         }
+        onMouseEnter={preloadScopedSheets}
+        onFocus={preloadScopedSheets}
+        onClick={() => {
+          setFilterSheetActivated(true);
+          setFilterSheetOpen(true);
+        }}
       >
         <SlidersHorizontal className="size-4" aria-hidden="true" />
         <span>{tFilter("filter_button")}</span>
@@ -516,47 +524,33 @@ export function ScopedFilters({
             {activeCount}
           </span>
         )}
-      </SheetTrigger>
+      </Button>
 
-      <SheetContent className="overflow-hidden p-0">
-        <SheetHeader className="shrink-0 border-b">
-          <SheetTitle>{tFilter("sheet_title")}</SheetTitle>
-        </SheetHeader>
-
-        <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 md:px-5">
-          <ScopedFacetControls
-            scope={scope}
-            query={query}
-            facets={facets}
-            prevSort={prevSort}
-            onChange={(next) => onChange(next, { replace: true })}
-          />
-        </div>
-
-        <SheetFooter className="shrink-0 flex-row items-center gap-2.5">
-          <Button
-            type="button"
-            variant="outline"
-            disabled={activeCount === 0}
-            onClick={() =>
+      {filterSheetActivated && (
+        <Suspense fallback={null}>
+          <LazyScopedFilterDrawer
+            open={filterSheetOpen}
+            onOpenChange={setFilterSheetOpen}
+            title={tFilter("sheet_title")}
+            clearLabel={tFilter("clear")}
+            liveCountLabel={liveCountLabel}
+            activeCount={activeCount}
+            isLoading={isLoading}
+            onClear={() =>
               onChange(clearAll(query, prevSort, scope), { replace: true })
             }
-            className="min-h-11 px-4 md:min-h-9"
           >
-            {tFilter("clear")}
-          </Button>
-          <Button
-            type="button"
-            onClick={() => setFilterSheetOpen(false)}
-            aria-busy={isLoading}
-            className="min-h-11 flex-1 gap-2 md:min-h-9"
-          >
-            {isLoading && <Spinner className="size-4" aria-hidden="true" />}
-            <span>{liveCountLabel}</span>
-          </Button>
-        </SheetFooter>
-      </SheetContent>
-    </Sheet>
+            <ScopedFacetControls
+              scope={scope}
+              query={query}
+              facets={facets}
+              prevSort={prevSort}
+              onChange={(next) => onChange(next, { replace: true })}
+            />
+          </LazyScopedFilterDrawer>
+        </Suspense>
+      )}
+    </>
   ) : null;
 
   return (
@@ -567,35 +561,37 @@ export function ScopedFilters({
         className="hidden w-[296px] shrink-0 min-[75rem]:block"
       >
         <div className="sticky top-20 flex max-h-[calc(100dvh-6rem)] flex-col gap-6 overflow-y-auto pr-2">
-          <ScopeSearchInput
-            scope={scope}
-            value={query.keyword}
-            onCommit={handleKeywordCommit}
-          />
-
-          {hasTree && (
-            <section className="flex flex-col gap-2">
-              <h2 className="text-sm font-semibold text-foreground">
-                {t("section_folders")}
-              </h2>
-              <CollectionTree
-                tree={facets.tree}
-                currentId={facets.currentCollectionId}
-                ancestors={facets.ancestors}
-                query={query}
-              />
-            </section>
-          )}
-
-          {hasFacetControls && (
-            <ScopedFacetControls
+          <Suspense fallback={null}>
+            <ScopeSearchInput
               scope={scope}
-              query={query}
-              facets={facets}
-              prevSort={prevSort}
-              onChange={(next) => onChange(next)}
+              value={query.keyword}
+              onCommit={handleKeywordCommit}
             />
-          )}
+
+            {hasTree && (
+              <section className="flex flex-col gap-2">
+                <h2 className="text-sm font-semibold text-foreground">
+                  {t("section_folders")}
+                </h2>
+                <CollectionTree
+                  tree={facets.tree}
+                  currentId={facets.currentCollectionId}
+                  ancestors={facets.ancestors}
+                  query={query}
+                />
+              </section>
+            )}
+
+            {hasFacetControls && (
+              <ScopedFacetControls
+                scope={scope}
+                query={query}
+                facets={facets}
+                prevSort={prevSort}
+                onChange={(next) => onChange(next)}
+              />
+            )}
+          </Suspense>
         </div>
       </aside>
 
@@ -611,18 +607,22 @@ export function ScopedFilters({
           />
 
           {hasTree && (
-            <Sheet open={dirSheetOpen} onOpenChange={setDirSheetOpen}>
-              <SheetTrigger
-                render={
-                  <Button
-                    type="button"
-                    variant="outline"
-                    aria-label={t("folder_button_aria", {
-                      title: currentTitle,
-                    })}
-                    className="h-11 w-full justify-start gap-2 sm:w-auto sm:max-w-[240px] md:h-9"
-                  />
-                }
+            <>
+              <Button
+                type="button"
+                variant="outline"
+                aria-haspopup="dialog"
+                aria-expanded={dirSheetOpen}
+                aria-label={t("folder_button_aria", {
+                  title: currentTitle,
+                })}
+                className="h-11 w-full justify-start gap-2 sm:w-auto sm:max-w-[240px] md:h-9"
+                onMouseEnter={preloadScopedSheets}
+                onFocus={preloadScopedSheets}
+                onClick={() => {
+                  setDirSheetActivated(true);
+                  setDirSheetOpen(true);
+                }}
               >
                 <Folder className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
                 <span className="truncate">
@@ -631,37 +631,27 @@ export function ScopedFilters({
                 <span className="ml-auto shrink-0 font-[family-name:var(--font-num)] text-xs tabular-nums text-muted-foreground">
                   {formatCount(currentFolderCount, locale)}
                 </span>
-              </SheetTrigger>
+              </Button>
 
-              <SheetContent className="overflow-hidden p-0">
-                <SheetHeader className="shrink-0 border-b">
-                  <SheetTitle>{t("folder_sheet_title")}</SheetTitle>
-                </SheetHeader>
-
-                <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 md:px-5">
-                  <CollectionTree
-                    tree={facets.tree}
-                    currentId={facets.currentCollectionId}
-                    ancestors={facets.ancestors}
-                    query={query}
-                  />
-                </div>
-
-                <SheetFooter className="shrink-0">
-                  <Button
-                    type="button"
-                    onClick={() => setDirSheetOpen(false)}
-                    aria-busy={isLoading}
-                    className="min-h-11 w-full gap-2 md:min-h-9"
+              {dirSheetActivated && (
+                <Suspense fallback={null}>
+                  <LazyScopedDirDrawer
+                    open={dirSheetOpen}
+                    onOpenChange={setDirSheetOpen}
+                    title={t("folder_sheet_title")}
+                    liveCountLabel={liveCountLabel}
+                    isLoading={isLoading}
                   >
-                    {isLoading && (
-                      <Spinner className="size-4" aria-hidden="true" />
-                    )}
-                    <span>{liveCountLabel}</span>
-                  </Button>
-                </SheetFooter>
-              </SheetContent>
-            </Sheet>
+                    <CollectionTree
+                      tree={facets.tree}
+                      currentId={facets.currentCollectionId}
+                      ancestors={facets.ancestors}
+                      query={query}
+                    />
+                  </LazyScopedDirDrawer>
+                </Suspense>
+              )}
+            </>
           )}
         </div>
 

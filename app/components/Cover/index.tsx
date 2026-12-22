@@ -1,4 +1,4 @@
-import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, startTransition, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CoverIcons, CoverSource } from "~/utils/cover";
 import { BUILDING_ICON_PATHS } from "./buildingIcons";
 import { ICON_LAYOUTS, type IconSlotIndex, type IconSlotSpec } from "./iconLayouts";
@@ -140,11 +140,17 @@ function CoverIconsView({
 
   // 处理水合前就已加载失败的图标
   useEffect(() => {
+    const broken: string[] = [];
     for (const entry of entries) {
       const img = imgRefs.current[entry.key];
       if (img && img.complete && img.naturalWidth === 0) {
-        markFailed(entry.key);
+        broken.push(entry.key);
       }
+    }
+    if (broken.length > 0) {
+      startTransition(() => {
+        for (const key of broken) markFailed(key);
+      });
     }
   }, [entries]);
 
@@ -178,6 +184,7 @@ function CoverIconsView({
               src={`/images/${entry.iconPath}.png`}
               alt=""
               loading={priority ? "eager" : "lazy"}
+              fetchPriority={priority ? "high" : undefined}
               decoding="async"
               className="block select-none object-contain"
               style={slotStyle(entry.spec, isDetail)}
@@ -233,7 +240,9 @@ export function Cover({
   useEffect(() => {
     const img = imgRef.current;
     if (img && img.complete && img.naturalWidth === 0) {
-      advance();
+      startTransition(() => {
+        advance();
+      });
     }
   }, [sourcesKey, activeIndex, advance]);
 
@@ -249,6 +258,7 @@ export function Cover({
           src={current.url}
           alt={decorative ? "" : title}
           loading={priority ? "eager" : "lazy"}
+          fetchPriority={priority ? "high" : undefined}
           decoding="async"
           className="block h-full w-full object-cover"
           onError={advance}
@@ -291,6 +301,7 @@ export function Cover({
             src={`/images/${iconPath}.png`}
             alt={decorative ? "" : title}
             loading={priority ? "eager" : "lazy"}
+            fetchPriority={priority ? "high" : undefined}
             decoding="async"
             className="block h-auto w-[42%] select-none object-contain"
             style={isDetail ? { maxWidth: `${DETAIL_ICON_MAX_PX}px` } : undefined}

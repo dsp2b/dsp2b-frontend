@@ -6,7 +6,7 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import copy from "copy-to-clipboard";
-import { toast } from "sonner";
+import { notify } from "~/components/layout/notify";
 import {
   ArrowLeftIcon,
   ArrowRightIcon,
@@ -351,7 +351,7 @@ export function BuildingReplace({
       }
       setResultCode(code);
       if (await copyText(code)) {
-        toast.success(t("success_toast"));
+        notify.success(t("success_toast"));
         setSubmitting(false);
         closeCleanly();
         return;
@@ -584,7 +584,7 @@ export function BuildingReplace({
                 if (!resultCode) return;
                 void copyText(resultCode).then((ok) => {
                   if (ok) {
-                    toast.success(t("success_toast"));
+                    notify.success(t("success_toast"));
                     closeCleanly();
                   } else {
                     setFormError(t("clipboard_failed"));

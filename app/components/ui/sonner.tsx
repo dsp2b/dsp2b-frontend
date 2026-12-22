@@ -11,11 +11,16 @@ import {
 } from "lucide-react"
 
 import { useResolvedTheme } from "~/lib/use-resolved-theme"
+import { markToasterReady } from "~/components/layout/notify"
 
 // 轻提示只用于操作结果。颜色全部取自主题变量
 function Toaster({ className, ...props }: ToasterProps) {
   const { t } = useTranslation("ui")
   const theme = useResolvedTheme()
+
+  React.useEffect(() => {
+    markToasterReady()
+  }, [])
   return (
     <Sonner
       data-slot="toaster"

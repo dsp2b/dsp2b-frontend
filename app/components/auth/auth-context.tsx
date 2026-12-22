@@ -1,5 +1,7 @@
 import {
   createContext,
+  lazy,
+  Suspense,
   useCallback,
   useContext,
   useEffect,
@@ -14,7 +16,6 @@ import { UserContext } from "~/context-manager";
 import { notify } from "~/components/layout/notify";
 import { safeReturnTo } from "~/utils/return-to";
 import type { AuthMode, RequireLoginReason } from "./auth-card";
-import { AuthDialog } from "./auth-dialog";
 import {
   type PendingAction,
   consumeOAuthSuccessCookie,
@@ -22,6 +23,10 @@ import {
   savePendingAction,
   writeLastAuthMethod,
 } from "./pending-action";
+
+const LazyAuthDialog = lazy(() =>
+  import("./auth-dialog").then((m) => ({ default: m.AuthDialog }))
+);
 
 export type PendingActionHandler<P = unknown> = (payload: P) => void;
 
@@ -57,7 +62,8 @@ export function AuthProvider({
   const location = useLocation();
   const navigate = useNavigate();
   const revalidator = useRevalidator();
-  const { i18n } = useTranslation("auth", { useSuspense: false });
+  // 不传 "auth" 命名空间，避免每个未登录页面在首屏自动请求 auth.json
+  const { i18n } = useTranslation(undefined, { useSuspense: false });
 
   const [dialogOpen, setDialogOpen] = useState(false);
   const [dialogMode, setDialogMode] = useState<AuthMode>("login");
@@ -70,6 +76,7 @@ export function AuthProvider({
   const waitingAfterLoginRef = useRef<PendingAction | null>(null);
 
   const preloadAuthNamespace = useCallback(() => {
+    void import("./auth-dialog");
     if (!i18n.hasLoadedNamespace("auth")) {
       void i18n.loadNamespaces("auth");
     }
@@ -221,17 +228,21 @@ export function AuthProvider({
   return (
     <AuthContext.Provider value={value}>
       {children}
-      <AuthDialog
-        open={dialogOpen}
-        onOpenChange={handleOpenChange}
-        mode={dialogMode}
-        onModeChange={setDialogMode}
-        locale={locale}
-        reason={dialogReason}
-        returnTo={currentReturnTo}
-        onSuccess={handleDialogSuccess}
-        onBeforeOAuth={handleBeforeOAuth}
-      />
+      {dialogOpen && (
+        <Suspense fallback={null}>
+          <LazyAuthDialog
+            open={dialogOpen}
+            onOpenChange={handleOpenChange}
+            mode={dialogMode}
+            onModeChange={setDialogMode}
+            locale={locale}
+            reason={dialogReason}
+            returnTo={currentReturnTo}
+            onSuccess={handleDialogSuccess}
+            onBeforeOAuth={handleBeforeOAuth}
+          />
+        </Suspense>
+      )}
     </AuthContext.Provider>
   );
 }

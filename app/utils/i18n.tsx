@@ -1,9 +1,10 @@
-import { useTranslation } from "react-i18next";
+import { useContext } from "react";
+import { UserContext } from "~/context-manager";
 import i18n from "~/i18n";
 
 export function useLocale(): string {
-  const { i18n: i18nInstance } = useTranslation();
-  return i18nInstance.language || i18n.fallbackLng;
+  const { locale } = useContext(UserContext);
+  return locale || i18n.fallbackLng;
 }
 
 export const lngMap: {

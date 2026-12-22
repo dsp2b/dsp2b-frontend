@@ -11,7 +11,6 @@ import {
   useRouteError,
 } from "react-router";
 import { useTranslation } from "react-i18next";
-import copy from "copy-to-clipboard";
 import {
   ArrowLeft,
   Download,
@@ -28,7 +27,8 @@ import { usePendingAction, useRequireLogin } from "~/components/auth";
 import { BlueprintResults } from "~/components/BlueprintList";
 import { ErrorView } from "~/components/layout/error-view";
 import { notify } from "~/components/layout/notify";
-import MarkdownView, { markdownViewLinks } from "~/components/MarkdownView";
+import { markdownViewLinks } from "~/components/MarkdownView/links";
+import { StaticMarkdown } from "~/components/MarkdownView/StaticMarkdown";
 import { ScopedFilters } from "~/components/ScopedFilters";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
@@ -58,6 +58,7 @@ import {
   type ListQuery,
   type ListSort,
 } from "~/utils/list-query";
+import { renderMarkdown } from "~/utils/markdown.server";
 import { ossFileUrl } from "~/utils/utils.server";
 import {
   buildCollectionDescription,
@@ -83,6 +84,7 @@ interface CollectionDetailData {
     id: string;
     title: string;
     description: string;
+    descriptionHtml: string;
     download_file: string;
     isPublic: boolean;
     updatedAt: string;
@@ -119,19 +121,8 @@ export async function loader({ request, params }: LoaderFunctionArgs) {
   const url = new URL(request.url);
   const query = parseListQuery(url.searchParams, "collection");
 
-  const scope = await resolveScope(
-    { kind: "collection", id, root: query.root },
-    user
-  );
-  if (!scope || scope.kind !== "collection") {
-    throw await errNotFound(request, ErrCollection.NotFound);
-  }
-
-  const where = listWhere(query, {
-    extraWhere: scope.blueprintWhere as Record<string, unknown>,
-  }) as Prisma.blueprintWhereInput;
-
-  const [col, listData, likeCount, likedRow, tCol] = await Promise.all([
+  const [scope, col, likeCount, likedRow, tCol] = await Promise.all([
+    resolveScope({ kind: "collection", id, root: query.root }, user),
     prisma.collection.findUnique({
       where: { id },
       select: {
@@ -150,11 +141,6 @@ export async function loader({ request, params }: LoaderFunctionArgs) {
         },
       },
     }),
-    queryBlueprintPage({
-      where,
-      query,
-      userId: user?.id ?? null,
-    }),
     prisma.collection_like.count({
       where: { collection_id: id },
     }),
@@ -172,9 +158,19 @@ export async function loader({ request, params }: LoaderFunctionArgs) {
     i18next.getFixedT(request, "collection"),
   ]);
 
-  if (!col) {
+  if (!scope || scope.kind !== "collection" || !col) {
     throw await errNotFound(request, ErrCollection.NotFound);
   }
+
+  const where = listWhere(query, {
+    extraWhere: scope.blueprintWhere as Record<string, unknown>,
+  }) as Prisma.blueprintWhereInput;
+
+  const listData = await queryBlueprintPage({
+    where,
+    query,
+    userId: user?.id ?? null,
+  });
 
   const facets = facetCounts(scope, query);
   const locale = getLocale(request);
@@ -196,11 +192,17 @@ export async function loader({ request, params }: LoaderFunctionArgs) {
     }
   }
 
+  const rawDescription = col.description || "";
+  const descriptionHtml = rawDescription.trim()
+    ? renderMarkdown(rawDescription)
+    : "";
+
   const data: CollectionDetailData = {
     collection: {
       id: col.id,
       title: col.title,
-      description: col.description || "",
+      description: rawDescription,
+      descriptionHtml,
       download_file: col.download_file ? ossFileUrl(col.download_file) : "",
       isPublic: col.public === 1,
       updatedAt: col.updatetime.toISOString(),
@@ -419,7 +421,24 @@ export default function CollectionDetail() {
         : typeof window !== "undefined"
           ? window.location.href
           : data.href;
-    void Promise.resolve(copy(`${col.title}\n${shareUrl}`)).then((ok) => {
+    const text = `${col.title}\n${shareUrl}`;
+    const copyAsync = async () => {
+      if (
+        typeof navigator !== "undefined" &&
+        navigator.clipboard &&
+        typeof navigator.clipboard.writeText === "function"
+      ) {
+        try {
+          await navigator.clipboard.writeText(text);
+          return true;
+        } catch {
+          // 回退到 copy-to-clipboard
+        }
+      }
+      const { default: copyFallback } = await import("copy-to-clipboard");
+      return Boolean(copyFallback(text));
+    };
+    void copyAsync().then((ok) => {
       if (ok) {
         notify.success(t("share_copied"));
       } else {
@@ -470,9 +489,9 @@ export default function CollectionDetail() {
               )}
             </div>
 
-            {col.description.trim() && (
+            {col.descriptionHtml && (
               <div className="mt-3 text-sm text-foreground">
-                <MarkdownView id="description" content={col.description} />
+                <StaticMarkdown id="description" html={col.descriptionHtml} />
               </div>
             )}
 

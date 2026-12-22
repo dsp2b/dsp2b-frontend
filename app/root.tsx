@@ -19,8 +19,6 @@ import {
 import { useEffect, useState } from "react";
 import i18nextClient from "i18next";
 import { useTranslation } from "react-i18next";
-import dayjs from "dayjs";
-import relativeTime from "dayjs/plugin/relativeTime";
 import MainLayout from "./components/layout/main";
 import { ErrorView } from "./components/layout/error-view";
 import NavigationProcess from "./components/NavigationProcess/NavigationProcess";
@@ -34,6 +32,11 @@ import prisma from "./db.server";
 import { UserAuth } from "./services/user.server.ts";
 import { ossFileUrl } from "./utils/utils.server";
 import { getLocale, getLocaleByURL } from "./utils/i18n";
+import {
+  I18N_BOOTSTRAP_SCRIPT_ID,
+  extractI18nResources,
+  serializeI18nBootstrap,
+} from "./utils/i18n-bootstrap";
 import { preloadI18nForNavigation } from "./utils/i18n-preload";
 import { switchLocalePath } from "./utils/nav";
 import {
@@ -244,11 +247,21 @@ export default function App() {
     navigate(target, { replace: true });
   };
 
-  dayjs.locale(locale.toLocaleLowerCase());
-  dayjs.extend(relativeTime);
-
   const styleMode =
     themePreference === "system" ? "auto" : themePreference;
+
+  // 仅在服务端把当前路由已加载的翻译随 HTML 下发，避免客户端水合前发起多条 /locales/*.json 请求
+  let i18nBootstrapJson = "";
+  if (typeof window === "undefined") {
+    const storeLang = i18n.store?.data?.[locale];
+    const loadedNamespaces = storeLang ? Object.keys(storeLang) : [];
+    if (loadedNamespaces.length > 0) {
+      i18nBootstrapJson = serializeI18nBootstrap(
+        locale,
+        extractI18nResources(i18n, locale, loadedNamespaces)
+      );
+    }
+  }
 
   return (
     <html
@@ -304,6 +317,12 @@ export default function App() {
           </MainLayout>
         </UserContext.Provider>
         <ScrollRestoration />
+        <script
+          id={I18N_BOOTSTRAP_SCRIPT_ID}
+          type="application/json"
+          suppressHydrationWarning
+          dangerouslySetInnerHTML={{ __html: i18nBootstrapJson }}
+        />
         <Scripts />
       </body>
     </html>

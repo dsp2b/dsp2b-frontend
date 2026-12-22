@@ -1,4 +1,4 @@
-import { useContext } from "react";
+import { lazy, Suspense, useContext, useState } from "react";
 import {
   Link,
   useLocation,
@@ -9,6 +9,7 @@ import {
 import { useTranslation } from "react-i18next";
 import {
   AlertCircle,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   LayoutGrid,
@@ -36,16 +37,16 @@ import {
   PaginationEllipsis,
   PaginationItem,
 } from "~/components/ui/pagination";
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "~/components/ui/select";
 import { Skeleton } from "~/components/ui/skeleton";
 import { ToggleGroup, ToggleGroupItem } from "~/components/ui/toggle-group";
+
+const LazySortSelectMenu = lazy(() =>
+  import("./SortSelect").then((m) => ({ default: m.SortSelectMenu }))
+);
+
+function preloadSortSelect() {
+  void import("./SortSelect");
+}
 import { formatCount } from "~/utils/card-summary";
 import { useLocale } from "~/utils/i18n";
 import { itemName } from "~/utils/item-name";
@@ -159,6 +160,7 @@ export function BlueprintResults({
   const navigation = useNavigation();
   const revalidator = useRevalidator();
   const { user } = useContext(UserContext);
+  const [sortActivated, setSortActivated] = useState(false);
 
   const { query, list, total, currentPage, totalPages } = data;
   // 只有列表自己换条件或翻页时显示占位；点进详情等其他页面时保持原样
@@ -356,31 +358,48 @@ export function BlueprintResults({
         <div className="ml-auto flex flex-wrap items-center gap-2 max-md:ml-0 max-md:w-full">
           {filterButton}
 
-          <Select
-            items={sortSelectItems}
-            value={query.sort}
-            onValueChange={(value) => {
-              if (value) {
-                updateQuery({ sort: value as ListSort, page: 1 });
-              }
-            }}
-          >
-            <SelectTrigger
-              aria-label={t("sort_label")}
-              className="min-w-[132px] max-md:flex-1"
-            >
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectGroup>
-                {sortSelectItems.map((item) => (
-                  <SelectItem key={item.value} value={item.value}>
-                    {item.label}
-                  </SelectItem>
-                ))}
-              </SelectGroup>
-            </SelectContent>
-          </Select>
+          {(() => {
+            const currentLabel =
+              sortSelectItems.find((item) => item.value === query.sort)?.label ??
+              "";
+            const triggerFallback = (
+              <button
+                type="button"
+                data-slot="select-trigger"
+                data-size="default"
+                aria-label={t("sort_label")}
+                aria-haspopup="listbox"
+                aria-expanded={false}
+                onMouseEnter={preloadSortSelect}
+                onFocus={preloadSortSelect}
+                onClick={() => setSortActivated(true)}
+                className="flex w-fit min-w-[132px] max-md:flex-1 items-center justify-between gap-1.5 rounded-lg border border-input bg-card py-2 pr-2 pl-2.5 text-sm whitespace-nowrap transition-colors outline-none select-none hover:border-ring focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 h-9 max-md:h-11 dark:hover:bg-input/50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4"
+              >
+                <span
+                  data-slot="select-value"
+                  className="flex flex-1 text-left line-clamp-1 items-center gap-1.5"
+                >
+                  {currentLabel}
+                </span>
+                <ChevronDown
+                  className="pointer-events-none size-4 text-muted-foreground"
+                  aria-hidden="true"
+                />
+              </button>
+            );
+            if (!sortActivated) return triggerFallback;
+            return (
+              <Suspense fallback={triggerFallback}>
+                <LazySortSelectMenu
+                  items={sortSelectItems}
+                  value={query.sort}
+                  ariaLabel={t("sort_label")}
+                  defaultOpen
+                  onValueChange={(value) => updateQuery({ sort: value, page: 1 })}
+                />
+              </Suspense>
+            );
+          })()}
 
           <ToggleGroup
             variant="outline"
@@ -492,13 +511,45 @@ export function BlueprintResults({
         <BlueprintCompareTable list={list} selectedItem={selectedItem} />
       ) : (
         <div className={CARD_GRID}>
-          {list.map((bp) => (
+          {list.slice(0, 4).map((bp, idx) => (
             <BlueprintCard
               key={bp.id}
               blueprint={bp}
               selectedItem={selectedItem}
+              priority={idx === 0}
+              t={t}
+              className={idx >= 2 ? "cv-auto-card-mobile" : undefined}
             />
           ))}
+          {/* 首屏以下卡片按小批次包裹 Suspense，允许 React 19 并发水合在批次间让出主线程；
+              手机从第 3 张、桌面从第 7 张起启用 content-visibility: auto 跳过屏外卡片样式与中文排版 */}
+          {Array.from(
+            { length: Math.ceil(Math.max(0, list.length - 4) / 6) },
+            (_, batchIdx) => {
+              const start = 4 + batchIdx * 6;
+              const slice = list.slice(start, start + 6);
+              return (
+                <Suspense key={`cards-batch-${start}`} fallback={null}>
+                  {slice.map((bp, offset) => {
+                    const globalIdx = start + offset;
+                    return (
+                      <BlueprintCard
+                        key={bp.id}
+                        blueprint={bp}
+                        selectedItem={selectedItem}
+                        t={t}
+                        className={
+                          globalIdx >= 6
+                            ? "cv-auto-card"
+                            : "cv-auto-card-mobile"
+                        }
+                      />
+                    );
+                  })}
+                </Suspense>
+              );
+            }
+          )}
         </div>
       )}
 

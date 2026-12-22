@@ -1,4 +1,4 @@
-import { useCallback, useId, useState } from "react";
+import { startTransition, useEffect, useId, useRef, useState } from "react";
 import { planetAvatar } from "~/utils/planet-avatar";
 
 export type UserAvatarProps = {
@@ -113,10 +113,16 @@ function UploadedAvatar({
   label,
 }: UploadedProps) {
   const [failed, setFailed] = useState(false);
-  const checkRef = useCallback((img: HTMLImageElement | null) => {
-    // 图片可能在 hydration 前就已加载失败，此时不会再触发 error
-    if (img && img.complete && img.naturalWidth === 0) setFailed(true);
-  }, []);
+  const imgRef = useRef<HTMLImageElement | null>(null);
+
+  useEffect(() => {
+    // 图片可能在 hydration 前就已加载失败，此时不会再触发 error；
+    // 用 startTransition 延后到提交后切换，避免在水合提交期同步触发布局回流。
+    const img = imgRef.current;
+    if (img && img.complete && img.naturalWidth === 0) {
+      startTransition(() => setFailed(true));
+    }
+  }, [src]);
 
   if (failed) {
     return (
@@ -132,17 +138,19 @@ function UploadedAvatar({
 
   return (
     <img
-      ref={checkRef}
+      ref={imgRef}
       src={src}
       width={size}
       height={size}
+      loading="lazy"
+      decoding="async"
       className={["block shrink-0 rounded-full object-cover", className]
         .filter(Boolean)
         .join(" ")}
       style={{ width: size, height: size }}
       alt={label ?? ""}
       aria-hidden={label ? undefined : true}
-      onError={() => setFailed(true)}
+      onError={() => startTransition(() => setFailed(true))}
     />
   );
 }

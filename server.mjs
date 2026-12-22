@@ -23,13 +23,12 @@ const app = express();
 app.set("trust proxy", 1);
 app.disable("x-powered-by");
 
-// 让浏览器在请求头里带上 Sec-CH-Prefers-Color-Scheme，
-// app/root.tsx 的 loader 在没有 darkMode cookie 时用它决定 SSR 的深/浅色，
-// 避免首次访问先渲染浅色再被客户端切深色的白闪。
-// Critical-CH 会在首屏渲染前以该 hint 重发请求，Cloudflare 后面需要允许该头透传。
+// 让浏览器在后续请求头里带上 Sec-CH-Prefers-Color-Scheme，
+// app/root.tsx 的 loader 在没有 darkMode cookie 时用它决定 SSR 的深/浅色。
+// 首访由 <head> 中的 THEME_INIT_SCRIPT 在样式表加载前同步设置深/浅色，
+// 不发送 Critical-CH，避免首次访问触发 307 重发请求、翻倍 SSR 耗时与 TTFB。
 app.use((req, res, next) => {
   res.setHeader("Accept-CH", "Sec-CH-Prefers-Color-Scheme");
-  res.setHeader("Critical-CH", "Sec-CH-Prefers-Color-Scheme");
   next();
 });
 

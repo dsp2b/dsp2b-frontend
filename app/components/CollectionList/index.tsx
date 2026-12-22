@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useId, useRef, useState } from "react";
 import {
   Link,
   useLocation,
@@ -7,8 +7,10 @@ import {
   useRevalidator,
 } from "react-router";
 import { useTranslation } from "react-i18next";
+import type { TFunction } from "i18next";
 import {
   AlertCircle,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   FolderOpen,
@@ -39,14 +41,6 @@ import {
   PaginationEllipsis,
   PaginationItem,
 } from "~/components/ui/pagination";
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "~/components/ui/select";
 import { Skeleton } from "~/components/ui/skeleton";
 import { Switch } from "~/components/ui/switch";
 import type {
@@ -57,6 +51,27 @@ import type {
 } from "~/services/collection.server";
 import { formatCount } from "~/utils/card-summary";
 import { useLocale } from "~/utils/i18n";
+
+const LazyCollectionSortSelectMenu = lazy(() =>
+  import("./CollectionSortSelect").then((m) => ({
+    default: m.CollectionSortSelectMenu,
+  }))
+);
+
+function preloadCollectionSortSelect() {
+  void import("./CollectionSortSelect");
+}
+
+const dateFormatters = new Map<string, Intl.DateTimeFormat>();
+
+function getDateFormatter(locale: string): Intl.DateTimeFormat {
+  let fmt = dateFormatters.get(locale);
+  if (!fmt) {
+    fmt = new Intl.DateTimeFormat(locale, { dateStyle: "medium" });
+    dateFormatters.set(locale, fmt);
+  }
+  return fmt;
+}
 
 export type { CollectionListItem, CollectionListResult };
 
@@ -70,9 +85,7 @@ export interface CollectionListProps {
 
 function formatDate(iso: string, locale: string): string {
   try {
-    return new Intl.DateTimeFormat(locale, { dateStyle: "medium" }).format(
-      new Date(iso)
-    );
+    return getDateFormatter(locale).format(new Date(iso));
   } catch {
     return iso.slice(0, 10);
   }
@@ -226,8 +239,15 @@ function CollectionMosaic({ covers }: { covers: CollectionCoverPreview[] }) {
   );
 }
 
-function CollectionCard({ item }: { item: CollectionListItem }) {
-  const { t } = useTranslation("user");
+function CollectionCard({
+  item,
+  t,
+  className,
+}: {
+  item: CollectionListItem;
+  t: TFunction<"user">;
+  className?: string;
+}) {
   const locale = useLocale();
   const countText =
     item.blueprint_count === 1
@@ -241,7 +261,7 @@ function CollectionCard({ item }: { item: CollectionListItem }) {
     <article
       data-slot="collection-card"
       data-collection-id={item.id}
-      className="group relative flex min-w-0 flex-col"
+      className={cn("group relative flex min-w-0 flex-col", className)}
     >
       <div className="rounded-lg transition-shadow group-hover:ring-2 group-hover:ring-ring">
         <CollectionMosaic covers={item.covers} />
@@ -324,6 +344,7 @@ export default function CollectionList({
   const navigation = useNavigation();
   const revalidator = useRevalidator();
   const rootSwitchId = useId();
+  const [sortActivated, setSortActivated] = useState(false);
 
   const isLoading =
     navigation.state === "loading" &&
@@ -526,27 +547,47 @@ export default function CollectionList({
             </Label>
           </div>
 
-          <Select
-            items={sortItems}
-            value={data.sort}
-            onValueChange={handleSortChange}
-          >
-            <SelectTrigger
-              aria-label={t("sort_label")}
-              className="min-w-[132px] max-md:flex-1"
-            >
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent align="end">
-              <SelectGroup>
-                {sortItems.map((item) => (
-                  <SelectItem key={item.value} value={item.value}>
-                    {item.label}
-                  </SelectItem>
-                ))}
-              </SelectGroup>
-            </SelectContent>
-          </Select>
+          {(() => {
+            const currentLabel =
+              sortItems.find((item) => item.value === data.sort)?.label ?? "";
+            const triggerFallback = (
+              <button
+                type="button"
+                data-slot="select-trigger"
+                data-size="default"
+                aria-label={t("sort_label")}
+                aria-haspopup="listbox"
+                aria-expanded={false}
+                onMouseEnter={preloadCollectionSortSelect}
+                onFocus={preloadCollectionSortSelect}
+                onClick={() => setSortActivated(true)}
+                className="flex w-fit min-w-[132px] max-md:flex-1 items-center justify-between gap-1.5 rounded-lg border border-input bg-card py-2 pr-2 pl-2.5 text-sm whitespace-nowrap transition-colors outline-none select-none hover:border-ring focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 h-9 max-md:h-11 dark:hover:bg-input/50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4"
+              >
+                <span
+                  data-slot="select-value"
+                  className="flex flex-1 text-left line-clamp-1 items-center gap-1.5"
+                >
+                  {currentLabel}
+                </span>
+                <ChevronDown
+                  className="pointer-events-none size-4 text-muted-foreground"
+                  aria-hidden="true"
+                />
+              </button>
+            );
+            if (!sortActivated) return triggerFallback;
+            return (
+              <Suspense fallback={triggerFallback}>
+                <LazyCollectionSortSelectMenu
+                  items={sortItems}
+                  value={data.sort}
+                  ariaLabel={t("sort_label")}
+                  defaultOpen
+                  onValueChange={handleSortChange}
+                />
+              </Suspense>
+            );
+          })()}
 
           {!showHeader && showCreateButton && (
             <Button
@@ -644,8 +685,19 @@ export default function CollectionList({
           data-slot="collection-grid"
           className="grid grid-cols-1 gap-x-6 gap-y-8 md:grid-cols-2 min-[75rem]:grid-cols-3"
         >
-          {data.list.map((item) => (
-            <CollectionCard key={item.id} item={item} />
+          {data.list.map((item, idx) => (
+            <CollectionCard
+              key={item.id}
+              item={item}
+              t={t}
+              className={
+                idx >= 6
+                  ? "cv-auto-card"
+                  : idx >= 2
+                    ? "cv-auto-card-mobile"
+                    : undefined
+              }
+            />
           ))}
         </div>
       )}

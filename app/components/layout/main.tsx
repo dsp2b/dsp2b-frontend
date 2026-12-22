@@ -1,13 +1,16 @@
-import { useContext, useEffect, type ReactNode } from "react";
+import { lazy, Suspense, useContext, useEffect, useState, type ReactNode } from "react";
 import { useLocation } from "react-router";
 import { useTranslation } from "react-i18next";
 import { AuthProvider } from "~/components/auth";
 import { UserContext } from "~/context-manager";
-import { Toaster } from "~/components/ui/sonner";
 import type { ResolvedTheme, ThemePreference } from "~/utils/theme";
 import { SiteFooter } from "./footer";
 import { SiteHeader } from "./header";
-import { notify } from "./notify";
+import { notify, subscribeToasterActivation } from "./notify";
+
+const LazyToaster = lazy(() =>
+  import("~/components/ui/sonner").then((m) => ({ default: m.Toaster }))
+);
 
 export default function MainLayout({
   locale,
@@ -29,6 +32,11 @@ export default function MainLayout({
   const { t } = useTranslation("shell");
   const { user } = useContext(UserContext);
   const location = useLocation();
+  const [toasterMounted, setToasterMounted] = useState(false);
+
+  useEffect(() => {
+    return subscribeToasterActivation(() => setToasterMounted(true));
+  }, []);
 
   useEffect(() => {
     notify.flush();
@@ -63,7 +71,11 @@ export default function MainLayout({
         </main>
 
         <SiteFooter locale={locale} />
-        <Toaster />
+        {toasterMounted && (
+          <Suspense fallback={null}>
+            <LazyToaster />
+          </Suspense>
+        )}
       </div>
     </AuthProvider>
   );

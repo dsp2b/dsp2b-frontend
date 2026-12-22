@@ -3,7 +3,9 @@ import {
   useMemo,
   useRef,
   useState,
+  type FocusEvent,
   type KeyboardEvent,
+  type MouseEvent,
 } from "react";
 import { useTranslation } from "react-i18next";
 import { cn } from "cn";
@@ -128,7 +130,7 @@ export function RecipeGrid({
   const [hoveredCell, setHoveredCell] = useState<RecipeGridCell | null>(null);
   const [focusedCell, setFocusedCell] = useState<RecipeGridCell | null>(null);
 
-  const buttonRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
+  const gridRef = useRef<HTMLDivElement | null>(null);
 
   const activeFocusPos = useMemo<GridPos | null>(() => {
     if (
@@ -176,17 +178,78 @@ export function RecipeGrid({
     [getCellDisplayName, isCellSelected, onSelect]
   );
 
-  const handleCellKeyDown = useCallback(
-    (e: KeyboardEvent<HTMLButtonElement>, row: number, col: number) => {
-      if (!GRID_KEYS.has(e.key)) return;
-      e.preventDefault();
-      const next = moveInGrid(grid, { row, col }, e.key as GridDirection);
-      if (next.row === row && next.col === col) return;
-      setFocusedPos(next);
-      const nextBtn = buttonRefs.current.get(posKey(next.row, next.col));
-      nextBtn?.focus();
+  const resolveCellFromEvent = useCallback(
+    (target: EventTarget | null): { cell: RecipeGridCell; row: number; col: number } | null => {
+      if (!(target instanceof Element)) return null;
+      const btn = target.closest<HTMLButtonElement>("button[data-row][data-col]");
+      if (!btn) return null;
+      const row = Number(btn.dataset.row);
+      const col = Number(btn.dataset.col);
+      const cell = grid[row]?.[col];
+      return cell ? { cell, row, col } : null;
     },
     [grid]
+  );
+
+  // 通过事件委托避免为 112 个格子逐个创建 ref 与 5 个事件闭包，减轻水合开销
+  const handleGridClick = useCallback(
+    (e: MouseEvent<HTMLDivElement>) => {
+      const hit = resolveCellFromEvent(e.target);
+      if (hit) handleCellClick(hit.cell);
+    },
+    [handleCellClick, resolveCellFromEvent]
+  );
+
+  const handleGridMouseOver = useCallback(
+    (e: MouseEvent<HTMLDivElement>) => {
+      const hit = resolveCellFromEvent(e.target);
+      setHoveredCell((prev) =>
+        hit
+          ? prev?.recipe_id === hit.cell.recipe_id
+            ? prev
+            : hit.cell
+          : null
+      );
+    },
+    [resolveCellFromEvent]
+  );
+
+  const handleGridFocus = useCallback(
+    (e: FocusEvent<HTMLDivElement>) => {
+      const hit = resolveCellFromEvent(e.target);
+      if (!hit) return;
+      setFocusedPos({ row: hit.row, col: hit.col });
+      setFocusedCell(hit.cell);
+    },
+    [resolveCellFromEvent]
+  );
+
+  const handleGridBlur = useCallback(
+    (e: FocusEvent<HTMLDivElement>) => {
+      const hit = resolveCellFromEvent(e.target);
+      if (!hit) return;
+      setFocusedCell((prev) =>
+        prev?.recipe_id === hit.cell.recipe_id ? null : prev
+      );
+    },
+    [resolveCellFromEvent]
+  );
+
+  const handleGridKeyDown = useCallback(
+    (e: KeyboardEvent<HTMLDivElement>) => {
+      if (!GRID_KEYS.has(e.key)) return;
+      const hit = resolveCellFromEvent(e.target);
+      if (!hit) return;
+      e.preventDefault();
+      const next = moveInGrid(grid, { row: hit.row, col: hit.col }, e.key as GridDirection);
+      if (next.row === hit.row && next.col === hit.col) return;
+      setFocusedPos(next);
+      const nextBtn = gridRef.current?.querySelector<HTMLButtonElement>(
+        `button[data-row="${next.row}"][data-col="${next.col}"]`
+      );
+      nextBtn?.focus();
+    },
+    [grid, resolveCellFromEvent]
   );
 
   // 底部名称行：优先显示悬停格 > 聚焦格 > 已选项
@@ -258,9 +321,15 @@ export function RecipeGrid({
       </Tabs>
 
       <div
+        ref={gridRef}
         role="group"
         aria-label={gridAriaLabel}
+        onClick={handleGridClick}
+        onMouseOver={handleGridMouseOver}
         onMouseLeave={() => setHoveredCell(null)}
+        onFocus={handleGridFocus}
+        onBlur={handleGridBlur}
+        onKeyDown={handleGridKeyDown}
         className="grid w-full min-w-0 grid-cols-14 gap-px overflow-hidden rounded-md border border-border bg-border"
       >
         {grid.map((row, r) =>
@@ -271,7 +340,7 @@ export function RecipeGrid({
                 <span
                   key={key}
                   aria-hidden="true"
-                  className="aspect-square w-full min-w-0 bg-foreground/85 dark:bg-muted/70"
+                  className="recipe-cell-empty"
                 />
               );
             }
@@ -284,13 +353,6 @@ export function RecipeGrid({
             return (
               <button
                 key={key}
-                ref={(el) => {
-                  if (el) {
-                    buttonRefs.current.set(key, el);
-                  } else {
-                    buttonRefs.current.delete(key);
-                  }
-                }}
                 type="button"
                 tabIndex={isTabStop ? 0 : -1}
                 aria-pressed={pressed}
@@ -300,25 +362,7 @@ export function RecipeGrid({
                 data-recipe-id={cell.recipe_id}
                 data-row={r}
                 data-col={c}
-                onClick={() => handleCellClick(cell)}
-                onMouseEnter={() => setHoveredCell(cell)}
-                onFocus={() => {
-                  setFocusedPos({ row: r, col: c });
-                  setFocusedCell(cell);
-                }}
-                onBlur={() => {
-                  setFocusedCell((prev) =>
-                    prev?.recipe_id === cell.recipe_id ? null : prev
-                  );
-                }}
-                onKeyDown={(e) => handleCellKeyDown(e, r, c)}
-                className={cn(
-                  "relative flex aspect-square w-full min-w-0 items-center justify-center p-0.5 transition-colors outline-none",
-                  "bg-foreground hover:bg-foreground/80 dark:bg-muted dark:hover:bg-input",
-                  "focus-visible:z-20 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary-foreground dark:focus-visible:outline-foreground",
-                  pressed &&
-                    "z-10 bg-primary ring-2 ring-inset ring-primary-foreground hover:bg-primary-hover dark:bg-primary/30 dark:ring-primary dark:hover:bg-primary/40"
-                )}
+                className={pressed ? "recipe-cell recipe-cell-active" : "recipe-cell"}
               >
                 <img
                   src={`/images/${cell.icon_path}.png`}

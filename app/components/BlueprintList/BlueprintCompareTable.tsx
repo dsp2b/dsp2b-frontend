@@ -1,12 +1,17 @@
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { Link } from "react-router";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import { Copy } from "lucide-react";
 
 import { Cover } from "~/components/Cover";
-import { CopyFallbackDialog } from "~/components/CopyFallback";
 import { Button } from "~/components/ui/button";
+
+const LazyCopyFallbackDialog = lazy(() =>
+  import("~/components/CopyFallback").then((m) => ({
+    default: m.CopyFallbackDialog,
+  }))
+);
 import {
   InputSummaryLine,
   OutputSummaryLine,
@@ -134,16 +139,18 @@ function CompareRow({
           <span className="max-md:sr-only">{t("copy")}</span>
         </Button>
         {fallbackCode !== null && (
-          <CopyFallbackDialog
-            open
-            onOpenChange={(open) => {
-              if (!open) setFallbackCode(null);
-            }}
-            blueprintId={bp.id}
-            title={bp.title}
-            code={fallbackCode}
-            namespace="list"
-          />
+          <Suspense fallback={null}>
+            <LazyCopyFallbackDialog
+              open
+              onOpenChange={(open) => {
+                if (!open) setFallbackCode(null);
+              }}
+              blueprintId={bp.id}
+              title={bp.title}
+              code={fallbackCode}
+              namespace="list"
+            />
+          </Suspense>
         )}
       </td>
     </tr>

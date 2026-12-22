@@ -1,8 +1,9 @@
 import {
+  lazy,
+  Suspense,
   useCallback,
   useContext,
   useEffect,
-  useEffectEvent,
   useMemo,
   useRef,
   useState,
@@ -14,7 +15,6 @@ import type {
 } from "react-router";
 import {
   Link,
-  useFetcher,
   useLoaderData,
   useNavigate,
   useParams,
@@ -22,7 +22,6 @@ import {
   useRouteError,
 } from "react-router";
 import { useTranslation } from "react-i18next";
-import copy from "copy-to-clipboard";
 import {
   ArrowLeftIcon,
   ArrowRightIcon,
@@ -32,9 +31,7 @@ import {
   ChevronRightIcon,
   CopyIcon,
   PencilIcon,
-  PlusIcon,
   RefreshCwIcon,
-  SearchIcon,
   Share2Icon,
   ThumbsUpIcon,
   Trash2Icon,
@@ -51,52 +48,15 @@ import {
   fetchBlueprintCode,
 } from "~/components/BlueprintCard/copy";
 import { TraitIcon } from "~/components/BlueprintCard/TraitIcon";
-import BuildingReplace from "~/components/BuildingReplace";
-import { CopyFallbackDialog } from "~/components/CopyFallback";
 import { Cover } from "~/components/Cover";
-import { ImageViewer } from "~/components/ImageViewer";
 import { ItemIcon } from "~/components/ItemIcon";
 import { ErrorView } from "~/components/layout/error-view";
 import { notify } from "~/components/layout/notify";
-import MarkdownView, { markdownViewLinks } from "~/components/MarkdownView";
+import { markdownViewLinks } from "~/components/MarkdownView/links";
+import { StaticMarkdown } from "~/components/MarkdownView/StaticMarkdown";
 import { UserAvatar } from "~/components/UserAvatar";
-import { Alert, AlertDescription } from "~/components/ui/alert";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogTrigger,
-} from "~/components/ui/alert-dialog";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
-import { Checkbox } from "~/components/ui/checkbox";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "~/components/ui/dialog";
-import { Field, FieldLabel } from "~/components/ui/field";
-import {
-  InputGroup,
-  InputGroupAddon,
-  InputGroupInput,
-} from "~/components/ui/input-group";
-import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetFooter,
-  SheetHeader,
-  SheetTitle,
-} from "~/components/ui/sheet";
 import { Spinner } from "~/components/ui/spinner";
 import { formatCount, formatRate } from "~/utils/card-summary";
 import { isValidBlueprintId } from "~/utils/cors";
@@ -123,7 +83,6 @@ import {
   robotsNoIndex,
   toAbsoluteUrl,
 } from "~/utils/seo";
-import { useIsDesktop } from "~/lib/use-is-desktop";
 import { SYSTEM_TAG_KEYS } from "~/utils/blueprint-tag";
 import {
   INLINE_CODE_MAX_BYTES,
@@ -132,8 +91,29 @@ import {
   formatCodeSize,
   shouldPrefetchCode,
 } from "~/utils/copy-code";
+import { renderMarkdown } from "~/utils/markdown.server";
 import { layoutUrl } from "~/utils/storage.server";
 import { ossFileUrl } from "~/utils/utils.server";
+
+const LazyBuildingReplace = lazy(() => import("~/components/BuildingReplace"));
+const LazyCopyFallbackDialog = lazy(() =>
+  import("~/components/CopyFallback").then((m) => ({
+    default: m.CopyFallbackDialog,
+  }))
+);
+const LazyImageViewer = lazy(() =>
+  import("~/components/ImageViewer").then((m) => ({ default: m.ImageViewer }))
+);
+const LazyCollectDialog = lazy(() =>
+  import("~/components/DetailDialogs/CollectDialog").then((m) => ({
+    default: m.CollectDialog,
+  }))
+);
+const LazyDeleteBlueprintDialog = lazy(() =>
+  import("~/components/DetailDialogs/DeleteBlueprintDialog").then((m) => ({
+    default: m.DeleteBlueprintDialog,
+  }))
+);
 
 const SYSTEM_TRAIT_KEYS = new Set<string>(SYSTEM_TAG_KEYS);
 const KNOWN_PURPOSES = new Set([
@@ -146,8 +126,9 @@ const KNOWN_PURPOSES = new Set([
   "logistics",
 ]);
 
+// replace 与 auth 命名空间分别由 BuildingReplace 与 AuthDialog 在打开时按需加载
 export const handle = {
-  i18n: ["detail", "ui", "upload", "replace", "auth", "shell"],
+  i18n: ["detail", "ui", "upload", "shell"],
 };
 
 export const links: LinksFunction = () => markdownViewLinks();
@@ -174,6 +155,7 @@ interface LoaderData {
     id: string;
     title: string;
     description: string;
+    descriptionHtml: string;
     purpose: string | null;
     traits: string[];
     game_version: string;
@@ -418,11 +400,17 @@ export async function loader({ request, params }: LoaderFunctionArgs) {
     )
   );
 
+  const rawDescription = blueprint.description ?? "";
+  const descriptionHtml = rawDescription.trim()
+    ? renderMarkdown(rawDescription)
+    : "";
+
   const payload: LoaderData = {
     blueprint: {
       id: blueprint.id,
       title: blueprint.title,
-      description: blueprint.description ?? "",
+      description: rawDescription,
+      descriptionHtml,
       purpose,
       traits,
       game_version: blueprint.game_version ?? "",
@@ -515,13 +503,6 @@ export function ErrorBoundary() {
   return <ErrorView error={error} locale={locale} />;
 }
 
-interface CollectOption {
-  id: string;
-  title: string;
-  path: string[];
-  checked: boolean;
-}
-
 function formatLocalizedDate(iso: string, locale: string): string {
   try {
     return new Intl.DateTimeFormat(locale, { dateStyle: "medium" }).format(
@@ -563,399 +544,6 @@ function MaterialRow({
   );
 }
 
-function CollectDialog({
-  open,
-  onOpenChange,
-  blueprintId,
-  locale,
-  onSaved,
-}: {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  blueprintId: string;
-  locale: string;
-  onSaved: (collected: boolean) => void;
-}) {
-  const { t } = useTranslation("detail");
-  const isDesktop = useIsDesktop();
-
-  const [loading, setLoading] = useState(false);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [items, setItems] = useState<CollectOption[]>([]);
-  const [initialChecked, setInitialChecked] = useState<Set<string>>(
-    () => new Set()
-  );
-  const [selected, setSelected] = useState<Set<string>>(() => new Set());
-  const [query, setQuery] = useState("");
-
-  const [saving, setSaving] = useState(false);
-  const [saveError, setSaveError] = useState<string | null>(null);
-
-  const [draftTitle, setDraftTitle] = useState("");
-  const [draftPrivate, setDraftPrivate] = useState(false);
-  const [createError, setCreateError] = useState<string | null>(null);
-  const draftInputRef = useRef<HTMLInputElement>(null);
-  const submittedTitleRef = useRef("");
-  const createFetcher = useFetcher<{
-    code?: number;
-    msg?: string;
-    data?: unknown;
-  }>();
-  const creating = createFetcher.state !== "idle";
-  const handledCreateRef = useRef(createFetcher.data);
-
-  const settleCreate = useEffectEvent(
-    (body: { code?: number; msg?: string; data?: unknown }) => {
-      if (body.code === 0 && typeof body.data === "string") {
-        const title = submittedTitleRef.current;
-        const created: CollectOption = {
-          id: body.data,
-          title,
-          path: [title],
-          checked: false,
-        };
-        setItems((prev) => [created, ...prev]);
-        setSelected((prev) => new Set(prev).add(created.id));
-        setDraftTitle("");
-        setDraftPrivate(false);
-        setQuery("");
-      } else {
-        setCreateError(body.msg || t("collect_create_failed"));
-      }
-    }
-  );
-
-  useEffect(() => {
-    const data = createFetcher.data;
-    if (
-      createFetcher.state !== "idle" ||
-      !data ||
-      handledCreateRef.current === data
-    ) {
-      return;
-    }
-    handledCreateRef.current = data;
-    settleCreate(data);
-  }, [createFetcher.state, createFetcher.data]);
-
-  const fetchCollections = useCallback(async () => {
-    setLoading(true);
-    setLoadError(null);
-    setSaveError(null);
-    try {
-      const resp = await fetch(
-        `/web-api/blueprint/${encodeURIComponent(blueprintId)}?action=collect`,
-        {
-          method: "GET",
-          credentials: "same-origin",
-          headers: { Accept: "application/json" },
-        }
-      );
-      if (!resp.ok) {
-        let msg = t("collect_load_failed");
-        try {
-          const body = (await resp.json()) as { msg?: string };
-          if (body?.msg) msg = body.msg;
-        } catch {
-          // 忽略解析失败
-        }
-        setLoadError(msg);
-        return;
-      }
-      const data = (await resp.json()) as { collection?: CollectOption[] };
-      const list = Array.isArray(data.collection) ? data.collection : [];
-      setItems(list);
-      const checked = new Set(list.filter((c) => c.checked).map((c) => c.id));
-      setInitialChecked(checked);
-      setSelected(new Set(checked));
-    } catch {
-      setLoadError(t("collect_load_failed"));
-    } finally {
-      setLoading(false);
-    }
-  }, [blueprintId, t]);
-
-  useEffect(() => {
-    if (open) {
-      void fetchCollections();
-    }
-  }, [open, fetchCollections]);
-
-  const filtered = useMemo(() => {
-    const needle = query.trim().toLowerCase();
-    if (!needle) return items;
-    return items.filter((item) =>
-      item.path.some((part) => part.toLowerCase().includes(needle))
-    );
-  }, [items, query]);
-
-  const toggleItem = (id: string) => {
-    setSaveError(null);
-    setSelected((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  };
-
-  const handleCreate = () => {
-    const title = draftTitle.trim();
-    if (!title || creating) {
-      draftInputRef.current?.focus();
-      return;
-    }
-    submittedTitleRef.current = title;
-    setCreateError(null);
-    createFetcher.submit(
-      { title, public: draftPrivate ? 2 : 1 },
-      {
-        method: "POST",
-        encType: "application/json",
-        action: `/${locale}/create/collection`,
-      }
-    );
-  };
-
-  const handleSave = async () => {
-    if (saving) return;
-    const add: string[] = [];
-    const remove: string[] = [];
-    for (const id of selected) {
-      if (!initialChecked.has(id)) add.push(id);
-    }
-    for (const id of initialChecked) {
-      if (!selected.has(id)) remove.push(id);
-    }
-
-    if (add.length === 0 && remove.length === 0) {
-      onOpenChange(false);
-      return;
-    }
-
-    setSaving(true);
-    setSaveError(null);
-    try {
-      const resp = await fetch(
-        `/web-api/blueprint/${encodeURIComponent(blueprintId)}`,
-        {
-          method: "POST",
-          credentials: "same-origin",
-          headers: {
-            "Content-Type": "application/json",
-            Accept: "application/json",
-          },
-          body: JSON.stringify({ action: "collect", add, remove }),
-        }
-      );
-      let body: { code?: number; msg?: string } | null = null;
-      try {
-        body = (await resp.json()) as { code?: number; msg?: string };
-      } catch {
-        body = null;
-      }
-      if (!resp.ok || (body && body.code !== undefined && body.code !== 0)) {
-        if (body?.code === ErrBuleprint.CollectionCountLimit) {
-          setSaveError(t("collect_limit_reached"));
-        } else {
-          setSaveError(body?.msg || t("collect_save_failed"));
-        }
-        return;
-      }
-      onSaved(selected.size > 0);
-      onOpenChange(false);
-    } catch {
-      setSaveError(t("collect_save_failed"));
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const content = (
-    <div className="flex flex-col gap-3">
-      <InputGroup>
-        <InputGroupAddon>
-          <SearchIcon />
-        </InputGroupAddon>
-        <InputGroupInput
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder={t("collect_search")}
-          aria-label={t("collect_search")}
-        />
-      </InputGroup>
-
-      {loadError ? (
-        <Alert variant="destructive">
-          <AlertDescription className="flex items-center justify-between gap-2">
-            <span>{loadError}</span>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => void fetchCollections()}
-            >
-              {t("code_retry")}
-            </Button>
-          </AlertDescription>
-        </Alert>
-      ) : loading ? (
-        <div className="flex items-center justify-center py-8 text-muted-foreground">
-          <Spinner />
-        </div>
-      ) : filtered.length === 0 ? (
-        <p className="py-6 text-center text-sm text-muted-foreground">
-          {items.length > 0 ? t("collect_no_match") : t("collect_empty")}
-        </p>
-      ) : (
-        <ul
-          className="flex max-h-64 flex-col gap-1 overflow-y-auto overscroll-contain pr-1"
-          aria-label={t("collect_title")}
-        >
-          {filtered.map((item) => {
-            const checked = selected.has(item.id);
-            const checkboxId = `collect-item-${item.id}`;
-            return (
-              <li key={item.id}>
-                <label
-                  htmlFor={checkboxId}
-                  className={cn(
-                    "flex min-h-11 cursor-pointer items-center gap-2.5 rounded-md px-2.5 py-2 text-sm transition-colors hover:bg-muted/60 md:min-h-9",
-                    checked && "bg-primary/10"
-                  )}
-                >
-                  <Checkbox
-                    id={checkboxId}
-                    checked={checked}
-                    onCheckedChange={() => toggleItem(item.id)}
-                  />
-                  <span className="min-w-0 flex-1 truncate">
-                    {item.path.length > 1 && (
-                      <span className="text-muted-foreground">
-                        {item.path.slice(0, -1).join(" / ")} /{" "}
-                      </span>
-                    )}
-                    <span className="text-foreground">{item.title}</span>
-                  </span>
-                </label>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-
-      {/* 弹窗内直接新建蓝图集 */}
-      <div
-        className="flex flex-col gap-2 border-t border-border pt-3"
-        onKeyDown={(e) => {
-          if (e.key === "Enter" && e.target === draftInputRef.current) {
-            e.preventDefault();
-            handleCreate();
-          }
-        }}
-      >
-        <InputGroup>
-          <InputGroupInput
-            ref={draftInputRef}
-            value={draftTitle}
-            onChange={(e) => setDraftTitle(e.target.value)}
-            maxLength={40}
-            placeholder={t("collect_create_placeholder")}
-            aria-label={t("collect_create_placeholder")}
-            disabled={creating || saving}
-          />
-          <InputGroupAddon align="inline-end">
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              busy={creating}
-              disabled={!draftTitle.trim() || creating || saving}
-              onClick={handleCreate}
-            >
-              <PlusIcon data-icon="inline-start" />
-              {t("collect_create_btn")}
-            </Button>
-          </InputGroupAddon>
-        </InputGroup>
-        <Field orientation="horizontal">
-          <Checkbox
-            id="collect-create-private"
-            checked={draftPrivate}
-            onCheckedChange={(v) => setDraftPrivate(Boolean(v))}
-            disabled={creating || saving}
-          />
-          <FieldLabel htmlFor="collect-create-private">
-            {t("collect_create_private")}
-          </FieldLabel>
-        </Field>
-        {createError && (
-          <p role="alert" className="text-sm text-destructive">
-            {createError}
-          </p>
-        )}
-      </div>
-
-      {saveError && (
-        <Alert variant="destructive">
-          <AlertDescription>{saveError}</AlertDescription>
-        </Alert>
-      )}
-    </div>
-  );
-
-  const footerButtons = (
-    <>
-      <Button
-        type="button"
-        variant="outline"
-        onClick={() => onOpenChange(false)}
-        disabled={saving}
-      >
-        {t("delete_cancel")}
-      </Button>
-      <Button
-        type="button"
-        busy={saving}
-        disabled={loading || saving || Boolean(loadError)}
-        onClick={() => void handleSave()}
-      >
-        {t("collect_save")}
-      </Button>
-    </>
-  );
-
-  if (isDesktop) {
-    return (
-      <Dialog open={open} onOpenChange={onOpenChange}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>{t("collect_title")}</DialogTitle>
-            <DialogDescription>{t("collect_desc")}</DialogDescription>
-          </DialogHeader>
-          {content}
-          <DialogFooter>{footerButtons}</DialogFooter>
-        </DialogContent>
-      </Dialog>
-    );
-  }
-
-  return (
-    <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent>
-        <SheetHeader>
-          <SheetTitle>{t("collect_title")}</SheetTitle>
-          <SheetDescription>{t("collect_desc")}</SheetDescription>
-        </SheetHeader>
-        <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-2">{content}</div>
-        <SheetFooter className="flex-row justify-end gap-2">
-          {footerButtons}
-        </SheetFooter>
-      </SheetContent>
-    </Sheet>
-  );
-}
-
 export default function BlueprintDetailPage() {
   const data = useLoaderData<LoaderData>();
   // 换一张蓝图时整页重建：上一张未完成的请求不会写进这一张的状态
@@ -985,15 +573,23 @@ function BlueprintDetail({ data }: { data: LoaderData }) {
     () => data.pics.filter((url) => !failedPics.has(url)),
     [data.pics, failedPics]
   );
-  // 水合完成前就已加载失败的图不会再触发 onError，挂载后补检一次
+  // 水合完成前就已加载失败的图不会再触发 onError，挂载后立即补检以尽快切到下一级封面
   const galleryRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
+    const broken: string[] = [];
     for (const img of galleryRef.current?.querySelectorAll<HTMLImageElement>(
       "img[data-pic]"
     ) ?? []) {
       if (img.complete && img.naturalWidth === 0 && img.dataset.pic) {
-        markPicFailed(img.dataset.pic);
+        broken.push(img.dataset.pic);
       }
+    }
+    if (broken.length > 0) {
+      setFailedPics((prev) => {
+        const next = new Set(prev);
+        for (const url of broken) next.add(url);
+        return next;
+      });
     }
   }, []);
 
@@ -1324,7 +920,8 @@ function BlueprintDetail({ data }: { data: LoaderData }) {
     }
     if (!ok) {
       try {
-        ok = Boolean(copy(text));
+        const { default: copyFallback } = await import("copy-to-clipboard");
+        ok = Boolean(copyFallback(text));
       } catch {
         ok = false;
       }
@@ -1366,15 +963,25 @@ function BlueprintDetail({ data }: { data: LoaderData }) {
         ? t("area_multi", { count: area.count })
         : t("area_cells", { width: area.width, height: area.height });
 
+  // 过滤已加载失败的上传图，避免退回 Cover 后重复请求同一张 404 图片
+  const effectiveCoverSources = useMemo(
+    () =>
+      failedPics.size === 0
+        ? data.coverSources
+        : data.coverSources.filter(
+            (s) => s.kind !== "image" || !failedPics.has(s.url)
+          ),
+    [data.coverSources, failedPics]
+  );
+
   // 可放大的图片列表：有上传图用上传图；否则如果封面是布局图也可放大查看
   const viewerImages = useMemo(() => {
     if (pics.length > 0) return pics;
-    const firstImg = data.coverSources.find(
-      (s): s is Extract<CoverSource, { kind: "image" }> =>
-        s.kind === "image" && !failedPics.has(s.url)
+    const firstImg = effectiveCoverSources.find(
+      (s): s is Extract<CoverSource, { kind: "image" }> => s.kind === "image"
     );
     return firstImg ? [firstImg.url] : [];
-  }, [pics, failedPics, data.coverSources]);
+  }, [pics, effectiveCoverSources]);
 
   const safeActivePic =
     pics.length > 0 ? Math.min(activePic, pics.length - 1) : 0;
@@ -1407,6 +1014,8 @@ function BlueprintDetail({ data }: { data: LoaderData }) {
                   key={pics[safeActivePic]}
                   src={pics[safeActivePic]}
                   data-pic={pics[safeActivePic]}
+                  fetchPriority="high"
+                  decoding="async"
                   onError={() => markPicFailed(pics[safeActivePic])}
                   alt={t("cover_alt", { title: bp.title })}
                   className="block h-full w-full object-contain"
@@ -1420,7 +1029,7 @@ function BlueprintDetail({ data }: { data: LoaderData }) {
                 className="block w-full cursor-zoom-in focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring"
               >
                 <Cover
-                  sources={data.coverSources}
+                  sources={effectiveCoverSources}
                   title={bp.title}
                   size="detail"
                   priority
@@ -1428,7 +1037,7 @@ function BlueprintDetail({ data }: { data: LoaderData }) {
               </button>
             ) : (
               <Cover
-                sources={data.coverSources}
+                sources={effectiveCoverSources}
                 title={bp.title}
                 size="detail"
                 priority
@@ -1648,40 +1257,15 @@ function BlueprintDetail({ data }: { data: LoaderData }) {
                   {t("edit")}
                 </Button>
 
-                <AlertDialog open={deleteOpen} onOpenChange={setDeleteOpen}>
-                  <AlertDialogTrigger
-                    render={
-                      <Button
-                        type="button"
-                        variant="outline"
-                        className="border-destructive/50 text-destructive hover:bg-destructive/10 hover:text-destructive"
-                      />
-                    }
-                  >
-                    <Trash2Icon data-icon="inline-start" aria-hidden="true" />
-                    {t("delete")}
-                  </AlertDialogTrigger>
-                  <AlertDialogContent>
-                    <AlertDialogHeader>
-                      <AlertDialogTitle>{t("delete_title")}</AlertDialogTitle>
-                      <AlertDialogDescription>
-                        {t("delete_desc")}
-                      </AlertDialogDescription>
-                    </AlertDialogHeader>
-                    <AlertDialogFooter>
-                      <AlertDialogCancel disabled={deleting}>
-                        {t("delete_cancel")}
-                      </AlertDialogCancel>
-                      <AlertDialogAction
-                        variant="destructive"
-                        busy={deleting}
-                        onClick={() => void handleDelete()}
-                      >
-                        {t("delete_confirm")}
-                      </AlertDialogAction>
-                    </AlertDialogFooter>
-                  </AlertDialogContent>
-                </AlertDialog>
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="border-destructive/50 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                  onClick={() => setDeleteOpen(true)}
+                >
+                  <Trash2Icon data-icon="inline-start" aria-hidden="true" />
+                  {t("delete")}
+                </Button>
               </div>
             )}
           </div>
@@ -1921,9 +1505,9 @@ function BlueprintDetail({ data }: { data: LoaderData }) {
             >
               {t("description_title")}
             </h2>
-            {bp.description.trim() ? (
+            {bp.descriptionHtml ? (
               <div className="mt-2 overflow-x-auto">
-                <MarkdownView id="description" content={bp.description} />
+                <StaticMarkdown id="description" html={bp.descriptionHtml} />
               </div>
             ) : (
               <p className="mt-2 text-sm text-muted-foreground">
@@ -2070,48 +1654,70 @@ function BlueprintDetail({ data }: { data: LoaderData }) {
 
       {/* 复制失败兜底对话框 / 底部面板 */}
       {fallbackCode !== null && (
-        <CopyFallbackDialog
-          open
-          onOpenChange={(open) => {
-            if (!open) setFallbackCode(null);
-          }}
-          blueprintId={bp.id}
-          title={bp.title}
-          code={fallbackCode}
-          namespace="detail"
-          onCopied={() => setCopyCount((c) => c + 1)}
-        />
+        <Suspense fallback={null}>
+          <LazyCopyFallbackDialog
+            open
+            onOpenChange={(open) => {
+              if (!open) setFallbackCode(null);
+            }}
+            blueprintId={bp.id}
+            title={bp.title}
+            code={fallbackCode}
+            namespace="detail"
+            onCopied={() => setCopyCount((c) => c + 1)}
+          />
+        </Suspense>
       )}
 
       {/* 图片放大查看器 */}
       {viewerIndex !== null && viewerImages.length > 0 && (
-        <ImageViewer
-          images={viewerImages}
-          index={viewerIndex}
-          onClose={() => setViewerIndex(null)}
-        />
+        <Suspense fallback={null}>
+          <LazyImageViewer
+            images={viewerImages}
+            index={viewerIndex}
+            onClose={() => setViewerIndex(null)}
+          />
+        </Suspense>
       )}
 
-      {/* 建筑与配方替换后复制弹窗 */}
-      <BuildingReplace
-        open={replaceOpen}
-        blueprintId={bp.id}
-        onClose={() => setReplaceOpen(false)}
-      />
+      {/* 建筑与配方替换后复制弹窗（仅打开时挂载，避免把合成面板打进详情首屏） */}
+      {replaceOpen && (
+        <Suspense fallback={null}>
+          <LazyBuildingReplace
+            open={replaceOpen}
+            blueprintId={bp.id}
+            onClose={() => setReplaceOpen(false)}
+          />
+        </Suspense>
+      )}
 
       {/* 收藏到蓝图集弹窗（仅打开时挂载，关闭后自动重置搜索与新建草稿） */}
       {collectOpen && (
-        <CollectDialog
-          open={collectOpen}
-          onOpenChange={setCollectOpen}
-          blueprintId={bp.id}
-          locale={locale}
-          onSaved={(collected) => {
-            setIsCollect(collected);
-            notify.success(t("collect_saved"));
-            revalidator.revalidate();
-          }}
-        />
+        <Suspense fallback={null}>
+          <LazyCollectDialog
+            open={collectOpen}
+            onOpenChange={setCollectOpen}
+            blueprintId={bp.id}
+            locale={locale}
+            onSaved={(collected) => {
+              setIsCollect(collected);
+              notify.success(t("collect_saved"));
+              revalidator.revalidate();
+            }}
+          />
+        </Suspense>
+      )}
+
+      {/* 删除蓝图确认框（仅作者点击删除时挂载） */}
+      {data.self && deleteOpen && (
+        <Suspense fallback={null}>
+          <LazyDeleteBlueprintDialog
+            open={deleteOpen}
+            onOpenChange={setDeleteOpen}
+            deleting={deleting}
+            onConfirm={() => void handleDelete()}
+          />
+        </Suspense>
       )}
     </div>
   );

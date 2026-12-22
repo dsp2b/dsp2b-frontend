@@ -1,14 +1,14 @@
-import { useState } from "react";
+import { lazy, Suspense, useMemo, useState } from "react";
 import { Link } from "react-router";
 import { useTranslation } from "react-i18next";
+import type { TFunction } from "i18next";
 import { Copy, ThumbsUp } from "lucide-react";
 import { cn } from "cn";
 
 import { Cover } from "~/components/Cover";
-import { CopyFallbackDialog } from "~/components/CopyFallback";
 import { ItemIcon } from "~/components/ItemIcon";
 import { UserAvatar } from "~/components/UserAvatar";
-import { Button } from "~/components/ui/button";
+import { Spinner } from "~/components/ui/spinner";
 import { useLocale } from "~/utils/i18n";
 import {
   cardSummary,
@@ -25,7 +25,14 @@ import type { BlueprintCardData } from "~/services/blueprint.server";
 import { copyBlueprintCode, notify } from "./copy";
 import { TraitIcon } from "./TraitIcon";
 
+const LazyCopyFallbackDialog = lazy(() =>
+  import("~/components/CopyFallback").then((m) => ({
+    default: m.CopyFallbackDialog,
+  }))
+);
+
 export const SYSTEM_TRAIT_KEYS = new Set<string>(SYSTEM_TAG_KEYS);
+const EMPTY_PRODUCTS: readonly CardSummaryProduct[] = [];
 
 export interface BlueprintCardProps {
   /** 已保存的蓝图数据（列表页直接传） */
@@ -45,17 +52,20 @@ export interface BlueprintCardProps {
   liked?: boolean;
   selectedItem?: number | null;
   preview?: boolean;
+  priority?: boolean;
+  t?: TFunction<"list">;
   className?: string;
 }
 
-export function OutputSummaryLine({
+function OutputSummaryLineView({
   output,
   compact = false,
+  t,
 }: {
   output: CardOutputSummary;
   compact?: boolean;
+  t: TFunction<"list">;
 }) {
-  const { t } = useTranslation("list");
 
   if (output.kind === "product") {
     return (
@@ -165,14 +175,26 @@ export function OutputSummaryLine({
   return <div className="min-h-8" aria-hidden="true" />;
 }
 
-export function InputSummaryLine({
-  input,
+export function OutputSummaryLine({
+  output,
   compact = false,
 }: {
-  input: CardInputSummary;
+  output: CardOutputSummary;
   compact?: boolean;
 }) {
   const { t } = useTranslation("list");
+  return <OutputSummaryLineView output={output} compact={compact} t={t} />;
+}
+
+function InputSummaryLineView({
+  input,
+  compact = false,
+  t,
+}: {
+  input: CardInputSummary;
+  compact?: boolean;
+  t: TFunction<"list">;
+}) {
 
   if (input.kind === "no_product") {
     let text: string;
@@ -258,8 +280,21 @@ export function InputSummaryLine({
   return <div className="min-h-6" aria-hidden="true" />;
 }
 
-export function BlueprintCard(props: BlueprintCardProps) {
+export function InputSummaryLine({
+  input,
+  compact = false,
+}: {
+  input: CardInputSummary;
+  compact?: boolean;
+}) {
   const { t } = useTranslation("list");
+  return <InputSummaryLineView input={input} compact={compact} t={t} />;
+}
+
+function BlueprintCardInner(
+  props: Omit<BlueprintCardProps, "t"> & { t: TFunction<"list"> }
+) {
+  const { t } = props;
   const locale = useLocale();
   const bp = props.blueprint;
 
@@ -269,13 +304,17 @@ export function BlueprintCard(props: BlueprintCardProps) {
   const rawTraits = props.traits ?? bp?.tag ?? [];
   const traits = rawTraits.filter((k) => SYSTEM_TRAIT_KEYS.has(k));
   const sources = props.coverSources ?? bp?.cover_sources ?? [];
-  const products = props.products ?? bp?.products ?? [];
-  const buildings =
-    props.buildings !== undefined
-      ? props.buildings
-      : bp?.main_building
-        ? [bp.main_building]
-        : null;
+  const products = props.products ?? bp?.products ?? EMPTY_PRODUCTS;
+  const mainBuilding = bp?.main_building ?? null;
+  const buildings = useMemo(
+    () =>
+      props.buildings !== undefined
+        ? props.buildings
+        : mainBuilding
+          ? [mainBuilding]
+          : null,
+    [props.buildings, mainBuilding]
+  );
   const icons = props.icons !== undefined ? props.icons : bp?.icon_ids;
   const user = props.user ?? bp?.user ?? { id: "preview", username: "", avatar: null };
   const likeCount = props.likeCount ?? bp?.like_count ?? 0;
@@ -292,14 +331,19 @@ export function BlueprintCard(props: BlueprintCardProps) {
   const [copying, setCopying] = useState(false);
   const [fallbackCode, setFallbackCode] = useState<string | null>(null);
 
-  const summary = cardSummary({
-    products,
-    buildings,
-    icons,
-    purpose,
-    selectedItem: props.selectedItem ?? null,
-    locale,
-  });
+  const selectedItem = props.selectedItem ?? null;
+  const summary = useMemo(
+    () =>
+      cardSummary({
+        products,
+        buildings,
+        icons,
+        purpose,
+        selectedItem,
+        locale,
+      }),
+    [products, buildings, icons, purpose, selectedItem, locale]
+  );
 
   const detailUrl = id ? `/${locale}/blueprint/${id}` : undefined;
   const userUrl = !preview && user.id ? `/${locale}/user/${user.id}` : undefined;
@@ -336,10 +380,20 @@ export function BlueprintCard(props: BlueprintCardProps) {
             to={detailUrl}
             className="block focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring"
           >
-            <Cover sources={sources} title={title} size="card" />
+            <Cover
+              sources={sources}
+              title={title}
+              size="card"
+              priority={props.priority}
+            />
           </Link>
         ) : (
-          <Cover sources={sources} title={title} size="card" />
+          <Cover
+            sources={sources}
+            title={title}
+            size="card"
+            priority={props.priority}
+          />
         )}
 
         {(showPurpose || traits.length > 0) && (
@@ -378,8 +432,8 @@ export function BlueprintCard(props: BlueprintCardProps) {
 
       {/* 产物行与原料行 */}
       <div className="mt-1 flex flex-col gap-0.5">
-        <OutputSummaryLine output={summary.output} />
-        <InputSummaryLine input={summary.input} />
+        <OutputSummaryLineView output={summary.output} t={t} />
+        <InputSummaryLineView input={summary.input} t={t} />
       </div>
 
       {/* 底部：作者、点赞数、带次数的复制按钮 */}
@@ -412,42 +466,60 @@ export function BlueprintCard(props: BlueprintCardProps) {
           </span>
         </span>
 
-        <Button
+        <button
           type="button"
-          variant="outline"
-          size="sm"
-          busy={copying}
-          disabled={preview}
+          data-slot="button"
+          data-busy={copying || undefined}
+          aria-busy={copying || undefined}
+          disabled={preview || copying}
           onClick={handleCopy}
           aria-label={t("copy_aria", {
             title,
             count: copyCount,
           })}
-          className="ml-auto shrink-0 gap-1.5 px-2.5 text-foreground"
+          className="bp-copy-btn"
         >
-          {!copying && <Copy className="size-3.5" aria-hidden="true" />}
+          {copying ? (
+            <Spinner aria-hidden="true" data-icon="inline-start" />
+          ) : (
+            <Copy className="size-3.5" aria-hidden="true" />
+          )}
           <span>{t("copy")}</span>
           <span className="font-[family-name:var(--font-num)] font-bold tabular-nums text-muted-foreground">
             {formatCount(copyCount, locale)}
           </span>
-        </Button>
+        </button>
       </div>
 
       {id && fallbackCode !== null && (
-        <CopyFallbackDialog
-          open
-          onOpenChange={(open) => {
-            if (!open) setFallbackCode(null);
-          }}
-          blueprintId={id}
-          title={title}
-          code={fallbackCode}
-          namespace="list"
-          onCopied={() => setCopyCount((c) => c + 1)}
-        />
+        <Suspense fallback={null}>
+          <LazyCopyFallbackDialog
+            open
+            onOpenChange={(open) => {
+              if (!open) setFallbackCode(null);
+            }}
+            blueprintId={id}
+            title={title}
+            code={fallbackCode}
+            namespace="list"
+            onCopied={() => setCopyCount((c) => c + 1)}
+          />
+        </Suspense>
       )}
     </article>
   );
+}
+
+function BlueprintCardWithI18n(props: BlueprintCardProps) {
+  const { t } = useTranslation("list");
+  return <BlueprintCardInner {...props} t={t} />;
+}
+
+export function BlueprintCard(props: BlueprintCardProps) {
+  if (props.t) {
+    return <BlueprintCardInner {...props} t={props.t} />;
+  }
+  return <BlueprintCardWithI18n {...props} />;
 }
 
 export default BlueprintCard;

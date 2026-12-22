@@ -77,10 +77,8 @@ export interface BlueprintCardData {
   title: string;
   purpose: ListPurpose | null;
   tag: string[];
-  tag_defs: TagDef[];
   copy_count: number;
   like_count: number;
-  collection_count: number;
   liked: boolean;
   user: {
     id: string;
@@ -95,7 +93,6 @@ export interface BlueprintCardData {
   area_width: number | null;
   area_height: number | null;
   area_count: number | null;
-  tags_id: number[];
 }
 
 export interface BlueprintListResult {
@@ -263,7 +260,6 @@ const CARD_SELECT = {
   id: true,
   title: true,
   pic_list: true,
-  tags_id: true,
   tag: true,
   copy_count: true,
   icons: true,
@@ -417,17 +413,10 @@ export async function queryBlueprintPage(params: {
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
   const ids = rawList.map((bp) => bp.id);
 
-  const [likeGroups, colGroups, visitorLikes, layoutMap, tagDefList, selectedTags] =
+  const [likeGroups, visitorLikes, layoutMap, selectedTags] =
     await Promise.all([
       ids.length > 0
         ? prisma.blueprint_like.groupBy({
-            by: ["blueprint_id"],
-            where: { blueprint_id: { in: ids } },
-            _count: { _all: true },
-          })
-        : Promise.resolve([]),
-      ids.length > 0
-        ? prisma.blueprint_collection.groupBy({
             by: ["blueprint_id"],
             where: { blueprint_id: { in: ids } },
             _count: { _all: true },
@@ -440,20 +429,13 @@ export async function queryBlueprintPage(params: {
           })
         : Promise.resolve([]),
       ids.length > 0 ? layoutUrls(ids) : Promise.resolve(new Map<string, string | null>()),
-      ids.length > 0
-        ? resolveTagDefs(Array.from(new Set(rawList.flatMap((bp) => bp.tag || []))))
-        : Promise.resolve([]),
       query.traits.length > 0 ? resolveTagDefs(query.traits) : Promise.resolve([]),
     ]);
 
   const likeCountMap = new Map(
     likeGroups.map((g) => [g.blueprint_id, g._count._all])
   );
-  const colCountMap = new Map(
-    colGroups.map((g) => [g.blueprint_id, g._count._all])
-  );
   const likedSet = new Set(visitorLikes.map((l) => l.blueprint_id));
-  const tagDefMap = new Map(tagDefList.map((d) => [d.key, d]));
 
   const list: BlueprintCardData[] = rawList.map((bp) => {
     const parsedBuildings = parseBuildingsSafe(bp.buildings);
@@ -469,12 +451,8 @@ export async function queryBlueprintPage(params: {
       title: bp.title,
       purpose: (bp.purpose as ListPurpose | null) ?? null,
       tag: bp.tag || [],
-      tag_defs: (bp.tag || [])
-        .map((k) => tagDefMap.get(k))
-        .filter((d): d is TagDef => Boolean(d)),
       copy_count: bp.copy_count,
       like_count: likeCountMap.get(bp.id) ?? 0,
-      collection_count: colCountMap.get(bp.id) ?? 0,
       liked: likedSet.has(bp.id),
       user: {
         id: bp.user.id,
@@ -500,7 +478,6 @@ export async function queryBlueprintPage(params: {
       area_width: bp.area_width ?? null,
       area_height: bp.area_height ?? null,
       area_count: bp.area_count ?? null,
-      tags_id: bp.tags_id || [],
     };
   });
 

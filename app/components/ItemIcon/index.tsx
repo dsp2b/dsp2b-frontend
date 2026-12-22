@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { startTransition, useEffect, useRef, useState } from "react";
 import { cn } from "cn";
 import { useLocale } from "~/utils/i18n";
 import { itemIconPath, itemName } from "~/utils/item-name";
@@ -27,6 +27,16 @@ export function ItemIcon({
   const src = resolvedPath ? `/images/${resolvedPath}.png` : undefined;
   const resolvedAlt = alt !== undefined ? alt : itemName(id, locale);
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  const imgRef = useRef<HTMLImageElement | null>(null);
+
+  useEffect(() => {
+    // 图片可能在页面激活前就已加载失败，此时不会再触发 error；
+    // 放进 startTransition，避免在水合提交期同步重绘。
+    const img = imgRef.current;
+    if (src && img?.complete && img.naturalWidth === 0) {
+      startTransition(() => setFailedSrc(src));
+    }
+  }, [src]);
 
   const showPlaceholder = !src || failedSrc === src;
 
@@ -36,11 +46,7 @@ export function ItemIcon({
       data-item-id={id}
       data-placeholder={showPlaceholder || undefined}
       style={{ width: size, height: size }}
-      className={cn(
-        // 浅色下用 foreground (#13233A)，深色下用 muted (#192940)，两者均为深蓝底板
-        "inline-flex shrink-0 items-center justify-center overflow-hidden rounded-sm bg-foreground p-0.5 dark:bg-muted",
-        className
-      )}
+      className={cn("item-icon-box", className)}
     >
       {showPlaceholder ? (
         <span
@@ -51,17 +57,14 @@ export function ItemIcon({
         />
       ) : (
         <img
-          // 图片可能在页面激活前就已加载失败，此时不会再触发 error
-          ref={(img) => {
-            if (img?.complete && img.naturalWidth === 0) setFailedSrc(src);
-          }}
+          ref={imgRef}
           src={src}
           alt={resolvedAlt}
           width={size}
           height={size}
           loading="lazy"
           decoding="async"
-          onError={() => setFailedSrc(src)}
+          onError={() => startTransition(() => setFailedSrc(src))}
           className="size-full object-contain select-none"
         />
       )}

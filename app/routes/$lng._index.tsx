@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { Suspense, useState } from "react";
 import type { LoaderFunctionArgs, MetaFunction } from "react-router";
 import {
   useLoaderData,
@@ -136,12 +136,14 @@ function HomeLayout({
         className="hidden w-[380px] shrink-0 min-[75rem]:block"
       >
         <div className="sticky top-20 max-h-[calc(100dvh-6rem)] overflow-y-auto pr-2">
-          <Filters
-            query={data.query}
-            selectedTags={data.selectedTags}
-            prevSort={prevSort}
-            onChange={handleDesktopChange}
-          />
+          <Suspense fallback={null}>
+            <Filters
+              query={data.query}
+              selectedTags={data.selectedTags}
+              prevSort={prevSort}
+              onChange={handleDesktopChange}
+            />
+          </Suspense>
         </div>
       </aside>
 

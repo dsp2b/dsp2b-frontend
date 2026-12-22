@@ -85,10 +85,32 @@ export interface CardSummaryResult {
 
 const KNOWN_ROLES = new Set(["main", "byproduct", "surplus", "input"]);
 
+const intFormatters = new Map<string, Intl.NumberFormat>();
+const dec1Formatters = new Map<string, Intl.NumberFormat>();
+
+function getIntFormatter(locale: string): Intl.NumberFormat {
+  let fmt = intFormatters.get(locale);
+  if (!fmt) {
+    fmt = new Intl.NumberFormat(locale, { maximumFractionDigits: 0 });
+    intFormatters.set(locale, fmt);
+  }
+  return fmt;
+}
+
+function getDec1Formatter(locale: string): Intl.NumberFormat {
+  let fmt = dec1Formatters.get(locale);
+  if (!fmt) {
+    fmt = new Intl.NumberFormat(locale, {
+      minimumFractionDigits: 1,
+      maximumFractionDigits: 1,
+    });
+    dec1Formatters.set(locale, fmt);
+  }
+  return fmt;
+}
+
 export function formatCount(value: number, locale: string): string {
-  return new Intl.NumberFormat(locale, {
-    maximumFractionDigits: 0,
-  }).format(Math.round(value));
+  return getIntFormatter(locale).format(Math.round(value));
 }
 
 /**
@@ -110,10 +132,7 @@ export function formatRate(
     return "<0.1";
   }
   if (abs < 10) {
-    return new Intl.NumberFormat(locale, {
-      minimumFractionDigits: 1,
-      maximumFractionDigits: 1,
-    }).format(abs);
+    return getDec1Formatter(locale).format(abs);
   }
   return formatCount(abs, locale);
 }
