@@ -261,6 +261,54 @@ test("decide：始终保留 u: 用户标签；edited=true 时不重算特点", (
   assert.deepEqual(res2.next?.tag, ["xianshu", "u:自用"]);
 });
 
+test("decide：混带回填为未手动改过特点的旧蓝图补上 hundai，已编辑蓝图保持原样", () => {
+  const mixedEntry = makeParsedEntry({
+    parsed: {
+      buildings: [
+        { item_id: 2104, name: "星际物流运输站", count: 1, recipe_ids: [] },
+        { item_id: 2303, name: "制造台 Mk.I", count: 10, recipe_ids: [1] },
+      ],
+      products: [{ item_id: 1101, count: 1200 }, { item_id: 1102, count: 5 }],
+      items: [
+        { item_id: 1101, name: "铁块", can_build: false, role: "main", rate: 1200.4 },
+        { item_id: 1102, name: "铜块", can_build: false, role: "surplus", rate: 5.2 },
+        { item_id: 1001, name: "铁矿", can_build: false, role: "input", rate: -1200.4 },
+      ],
+      area: { width: 20, height: 30, count: 1 },
+      stack: { per_item: { 2303: 1 } },
+      mixed_belt: true,
+    },
+  });
+
+  // 未手动改过的旧蓝图（即便之前已按新规则回填过，edited=false）→ 补上 hundai
+  const uneditedRow = makeRow({
+    edited: false,
+    tag: ["yita_yiwu", "u:自用"],
+    tags_id: [1101],
+    products: [
+      { item_id: 1101, role: "main", rate: 1200.4, count: 1200 },
+      { item_id: 1102, role: "surplus", rate: 5.2, count: 5 },
+      { item_id: 1001, role: "input", rate: -1200.4, count: -1200 },
+    ],
+  });
+  const resUnedited = decide(uneditedRow, mixedEntry);
+  assert.equal(resUnedited.action, "replace");
+  assert.equal(resUnedited.changed, true);
+  assert.deepEqual(resUnedited.next?.tag, ["yita_yiwu", "hundai", "u:自用"]);
+
+  // 已手动编辑过的蓝图（edited=true 且产物带 role）→ 跳过，不补 hundai
+  const editedRow = makeRow({
+    edited: true,
+    tag: ["yita_yiwu"],
+    tags_id: [1101],
+    products: [{ item_id: 1101, role: "main", rate: 1200.4, count: 1200 }],
+  });
+  const resEdited = decide(editedRow, mixedEntry);
+  assert.equal(resEdited.action, "skip");
+  assert.equal(resEdited.reason, "already_edited");
+  assert.equal(resEdited.changed, false);
+});
+
 test("decide：重复执行幂等（replace 第二次 changed=false；keep_author 第二次 skip）", () => {
   const entry = makeParsedEntry();
 

@@ -342,3 +342,32 @@ test("物品增删改与用途取消选中，以及改回原值后 isChanged 变
   assert.equal(isChanged(state.detected, state), false);
 });
 
+test("混带特点：识别结果默认勾选 hundai，作者可取消勾选或重新勾选", () => {
+  let state = createInitialPublishState();
+  state = publishReducer(state, { type: "paste", code: "BLUEPRINT:MIXED" });
+  state = publishReducer(state, { type: "parseStarted", seq: 1 });
+  state = publishReducer(state, {
+    type: "parsed",
+    seq: 1,
+    detected: {
+      ...DETECTED_A,
+      traits: ["hundai", "xianshu"],
+    },
+    codeHash: HASH_A,
+  });
+
+  assert.deepEqual(state.traits, ["xianshu", "hundai"]);
+  assert.equal(isChanged(state.detected, state), false);
+
+  // 作者取消勾选混带
+  state = publishReducer(state, { type: "toggleTrait", trait: "hundai" });
+  assert.deepEqual(state.traits, ["xianshu"]);
+  assert.equal(isChanged(state.detected, state), true);
+  assert.deepEqual(buildSavePayload(state).traits, ["xianshu"]);
+
+  // 作者重新勾选混带
+  state = publishReducer(state, { type: "toggleTrait", trait: "hundai" });
+  assert.deepEqual(state.traits, ["xianshu", "hundai"]);
+  assert.equal(isChanged(state.detected, state), false);
+});
+

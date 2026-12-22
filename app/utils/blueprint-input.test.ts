@@ -147,10 +147,14 @@ test("parseBlueprintInput：purpose 拒绝未知值，允许 7 种合法值、nu
   }
 });
 
-test("parseBlueprintInput：traits 只接受 3 个系统特点键或省略", () => {
-  const ok = parseBlueprintInput(validBody({ traits: ["heihe", "xianshu", "yita_yiwu"] }));
+test("parseBlueprintInput：traits 只接受系统特点键或省略", () => {
+  const ok = parseBlueprintInput(
+    validBody({ traits: ["hundai", "heihe", "xianshu", "yita_yiwu"] })
+  );
   assert.equal(ok.ok, true);
-  if (ok.ok) assert.deepEqual(ok.value.traits, ["xianshu", "yita_yiwu", "heihe"]);
+  if (ok.ok) {
+    assert.deepEqual(ok.value.traits, ["xianshu", "yita_yiwu", "heihe", "hundai"]);
+  }
 
   const omitted = parseBlueprintInput(validBody({ traits: undefined }));
   assert.equal(omitted.ok, true);

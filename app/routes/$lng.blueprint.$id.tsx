@@ -117,6 +117,7 @@ import {
   type SprayNoteKind,
 } from "~/utils/material-groups";
 import { useIsDesktop } from "~/lib/use-is-desktop";
+import { SYSTEM_TAG_KEYS } from "~/utils/blueprint-tag";
 import {
   INLINE_CODE_MAX_BYTES,
   LARGE_CODE_BYTES,
@@ -127,7 +128,7 @@ import {
 import { layoutUrl } from "~/utils/storage.server";
 import { ossFileUrl } from "~/utils/utils.server";
 
-const SYSTEM_TRAIT_KEYS = new Set(["xianshu", "yita_yiwu", "heihe"]);
+const SYSTEM_TRAIT_KEYS = new Set<string>(SYSTEM_TAG_KEYS);
 const KNOWN_PURPOSES = new Set([
   "production",
   "mall",

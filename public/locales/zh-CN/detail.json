@@ -25,6 +25,8 @@
   "trait_yita_yiwu_desc": "一座物流塔供料，围着它只产一种东西",
   "trait_heihe": "黑盒",
   "trait_heihe_desc": "原料进、成品出，中间产物全部自产",
+  "trait_hundai": "混带",
+  "trait_hundai_desc": "一条传送带上混放多种原料，机器从同一条带上取料",
   "copy_code": "复制蓝图代码",
   "copying": "复制中…",
   "copy_success": "已复制蓝图代码",

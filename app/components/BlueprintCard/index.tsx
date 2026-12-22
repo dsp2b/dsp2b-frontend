@@ -18,13 +18,14 @@ import {
   type CardSummaryBuilding,
   type CardSummaryProduct,
 } from "~/utils/card-summary";
+import { SYSTEM_TAG_KEYS } from "~/utils/blueprint-tag";
 import type { CoverSource } from "~/utils/cover";
 import type { ListPurpose } from "~/utils/list-query";
 import type { BlueprintCardData } from "~/services/blueprint.server";
 import { copyBlueprintCode, notify } from "./copy";
 import { TraitIcon } from "./TraitIcon";
 
-export const SYSTEM_TRAIT_KEYS = new Set(["xianshu", "yita_yiwu", "heihe"]);
+export const SYSTEM_TRAIT_KEYS = new Set<string>(SYSTEM_TAG_KEYS);
 
 export interface BlueprintCardProps {
   /** 已保存的蓝图数据（列表页直接传） */

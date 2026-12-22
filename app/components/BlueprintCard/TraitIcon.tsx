@@ -34,6 +34,16 @@ export function TraitIcon({
           <path d="M14.6 12.8l3.4 1.7v3.4l-3.4 1.7-3.4-1.7v-3.4l3.4-1.7z" />
         </svg>
       );
+    case "hundai":
+      return (
+        <svg viewBox="0 0 24 24" className={cls} aria-hidden="true">
+          <path d="M5 7a2.8 2.8 0 100 5.6A2.8 2.8 0 005 7z" />
+          <path d="M12 5.6l3 3.8-3 3.8-3-3.8 3-3.8z" />
+          <path d="M16.6 7.2h4.8V12h-4.8V7.2z" />
+          <path d="M2.5 14.5h19a1.5 1.5 0 010 3h-19a1.5 1.5 0 010-3z" />
+          <path d="M4.5 19a1.4 1.4 0 100 2.8 1.4 1.4 0 000-2.8zm7.5 0a1.4 1.4 0 100 2.8 1.4 1.4 0 000-2.8zm7.5 0a1.4 1.4 0 100 2.8 1.4 1.4 0 000-2.8z" />
+        </svg>
+      );
     default:
       return (
         <svg viewBox="0 0 24 24" className={cls} aria-hidden="true">

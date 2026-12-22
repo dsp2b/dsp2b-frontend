@@ -25,6 +25,8 @@
   "trait_yita_yiwu_desc": "A single logistics station feeds one product.",
   "trait_heihe": "Black box",
   "trait_heihe_desc": "Raw materials in, finished goods out, everything between made inside.",
+  "trait_hundai": "Mixed belt",
+  "trait_hundai_desc": "Multiple ingredients share one conveyor belt, and machines pick from the same belt.",
   "copy_code": "Copy blueprint code",
   "copying": "Copying…",
   "copy_success": "Blueprint code copied",

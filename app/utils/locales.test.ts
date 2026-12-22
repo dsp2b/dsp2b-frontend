@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { localeLoadPath } from "./locales.ts";
+import { SYSTEM_TAG_KEYS } from "./blueprint-tag.ts";
 
 test("localeLoadPath 带构建版本号，部署后浏览器不会继续用旧翻译缓存", () => {
   assert.equal(
@@ -135,6 +136,40 @@ test("ui 命名空间只放用得到的键，译文都是去掉首尾空格的�
         typeof value === "string" && value.trim().length > 0 && value === value.trim(),
         `${lng}/ui.json 的 ${key} 译文为空或首尾有空格`
       );
+    }
+  }
+});
+
+test("每个系统特点在 list/detail/filter/publish 命名空间都有中英文文案", () => {
+  for (const lng of MAINTAINED) {
+    const listDict = loadNamespace(lng, "list.json") as Record<string, unknown>;
+    const detailDict = loadNamespace(lng, "detail.json") as Record<string, unknown>;
+    const filterDict = loadNamespace(lng, "filter.json") as Record<string, unknown>;
+    const publishDict = loadNamespace(lng, "publish.json") as Record<string, unknown>;
+    for (const key of SYSTEM_TAG_KEYS) {
+      for (const [ns, dict] of [
+        ["list.json", listDict],
+        ["detail.json", detailDict],
+        ["filter.json", filterDict],
+        ["publish.json", publishDict],
+      ] as const) {
+        const name = dict[`trait_${key}`];
+        assert.ok(
+          typeof name === "string" && name.trim().length > 0,
+          `${lng}/${ns} 缺少 trait_${key}`
+        );
+      }
+      for (const [ns, dict] of [
+        ["detail.json", detailDict],
+        ["filter.json", filterDict],
+        ["publish.json", publishDict],
+      ] as const) {
+        const desc = dict[`trait_${key}_desc`];
+        assert.ok(
+          typeof desc === "string" && desc.trim().length > 0,
+          `${lng}/${ns} 缺少 trait_${key}_desc`
+        );
+      }
     }
   }
 });

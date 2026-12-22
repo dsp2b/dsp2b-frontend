@@ -26,7 +26,7 @@ import { isHeihe as isHeiheStruct } from "./blueprint-heihe.ts";
 import { isXianshuByStack, type StackInfo } from "./blueprint-xianshu.ts";
 
 // icon 是图形标识（不是 emoji），前端按这个选 SVG；落库不存 icon，由 kind/key 推导
-export type TagIcon = "xianshu" | "yita_yiwu" | "heihe" | "tag";
+export type TagIcon = "xianshu" | "yita_yiwu" | "heihe" | "hundai" | "tag";
 
 export type TagDef = {
   key: string;
@@ -59,6 +59,13 @@ export const SYSTEM_TAGS: Record<string, TagDef> = {
     kind: "system",
     icon: "heihe",
   },
+  hundai: {
+    key: "hundai",
+    name: "混带",
+    color: "#13c2c2",
+    kind: "system",
+    icon: "hundai",
+  },
 };
 
 export const SYSTEM_TAG_KEYS = Object.keys(SYSTEM_TAGS);
@@ -81,6 +88,8 @@ export type SystemTagInput = {
   stack?: StackInfo | null;
   // 解析接口算的物品分类（可缺省：老调用方不传时不判一塔一物）
   items?: readonly SystemTagItem[] | null;
+  // Go 解析接口算的混带特征（可缺省）
+  mixed_belt?: boolean | null;
 };
 
 const XIANSHU_RE = /仙术/;
@@ -123,12 +132,17 @@ export const isYitaYiwu = (input: Pick<SystemTagInput, "buildings" | "items">) =
   return stationCount === 1 && hasOther;
 };
 
+// 混带：识别结果直接来自 Go 解析接口的 mixed_belt
+export const isHundai = (input: Pick<SystemTagInput, "mixed_belt">) =>
+  input.mixed_belt === true;
+
 // 推断一张蓝图的全部系统标签 key，按固定顺序返回
 export const detectSystemTags = (input: SystemTagInput): string[] => {
   const set = new Set<string>();
   if (isXianshu(input)) set.add("xianshu");
   if (isYitaYiwu(input)) set.add("yita_yiwu");
   if (isHeihe(input)) set.add("heihe");
+  if (isHundai(input)) set.add("hundai");
   return SYSTEM_TAG_KEYS.filter((k) => set.has(k));
 };
 

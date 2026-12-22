@@ -1,12 +1,12 @@
 // 发布与编辑页的纯状态机（前后端/单测共用，不依赖浏览器或 React）
 import type { BlueprintPurpose } from "./blueprint-purpose.ts";
+import { SYSTEM_TAG_KEYS } from "./blueprint-tag.ts";
 import type { BlueprintField } from "./blueprint-input.ts";
 import type { BlueprintArea, DetectedItem, ItemRole } from "./detect.ts";
 import type { CoverBuilding, CoverIcons } from "./cover.ts";
 
 // 与输入框的 maxLength 和服务端校验一致；游戏里的蓝图名可以更长
 const MAX_TITLE_CHARS = 40;
-const CANONICAL_TRAITS = ["xianshu", "yita_yiwu", "heihe"] as const;
 const ALL_ROLES: readonly ItemRole[] = ["main", "byproduct", "surplus", "input"];
 
 export type PublishItem = {
@@ -129,7 +129,7 @@ function normalizeRate(rate: number | null | undefined): number | null {
 
 function normalizeTraits(traits: readonly string[]): string[] {
   const set = new Set(traits);
-  return CANONICAL_TRAITS.filter((k) => set.has(k));
+  return SYSTEM_TAG_KEYS.filter((k) => set.has(k));
 }
 
 function detectedItemsToPublishItems(items: readonly DetectedItem[]): PublishItem[] {

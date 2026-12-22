@@ -3,6 +3,7 @@
 // @ts-expect-error -- node 原生跑 TS 需要 with { type: "json" }，vite 构建不需要
 import itemProtoSet from "../services/itemProtoSet.json" with { type: "json" };
 import type { BlueprintPurpose } from "./blueprint-purpose.ts";
+import { SYSTEM_TAG_KEYS } from "./blueprint-tag.ts";
 import type { DetectedItem, ItemRole } from "./detect.ts";
 
 export const MAX_TITLE_CHARS = 40;
@@ -21,8 +22,7 @@ const VALID_PURPOSES = new Set<BlueprintPurpose>([
   "logistics",
 ]);
 
-const CANONICAL_TRAITS = ["xianshu", "yita_yiwu", "heihe"] as const;
-const VALID_TRAITS = new Set<string>(CANONICAL_TRAITS);
+const VALID_TRAITS = new Set<string>(SYSTEM_TAG_KEYS);
 const VALID_ROLES = new Set<ItemRole>(["main", "byproduct", "surplus", "input"]);
 
 const UPLOAD_PIC_KEY_RE =
@@ -348,7 +348,7 @@ export function parseBlueprintInput(
     }
   }
 
-  // 6. traits：3 个系统特点键的子集，或省略
+  // 6. traits：系统特点键的子集，或省略
   let traits: string[] | undefined = undefined;
   if (raw.traits !== undefined) {
     if (!Array.isArray(raw.traits)) {
@@ -365,7 +365,7 @@ export function parseBlueprintInput(
         seen.add(entry);
       }
       if (traitsOk) {
-        traits = CANONICAL_TRAITS.filter((k) => seen.has(k));
+        traits = SYSTEM_TAG_KEYS.filter((k) => seen.has(k));
       }
     }
   }

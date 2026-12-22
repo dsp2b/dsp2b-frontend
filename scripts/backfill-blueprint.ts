@@ -86,13 +86,18 @@ type ReportExample = {
   detail?: string;
 };
 
-type TraitCounts = {
-  xianshu: number;
-  yita_yiwu: number;
-  heihe: number;
+type TraitCounts = Record<string, number> & {
   none: number;
   with_user_tags: number;
 };
+
+function createTraitCounts(): TraitCounts {
+  const counts: TraitCounts = { none: 0, with_user_tags: 0 };
+  for (const key of SYSTEM_TAG_KEYS) {
+    counts[key] = 0;
+  }
+  return counts;
+}
 
 type BackfillReport = {
   mode: "report" | "apply";
@@ -445,8 +450,8 @@ function createEmptyReport(mode: "report" | "apply"): BackfillReport {
       logistics: 0,
       none: 0,
     },
-    traitsBefore: { xianshu: 0, yita_yiwu: 0, heihe: 0, none: 0, with_user_tags: 0 },
-    traitsAfter: { xianshu: 0, yita_yiwu: 0, heihe: 0, none: 0, with_user_tags: 0 },
+    traitsBefore: createTraitCounts(),
+    traitsAfter: createTraitCounts(),
     examples: {},
     errors: [],
   };
@@ -454,17 +459,11 @@ function createEmptyReport(mode: "report" | "apply"): BackfillReport {
 
 function recordTraits(bucket: TraitCounts, tags: readonly string[]): void {
   let hasSystem = false;
-  if (tags.includes("xianshu")) {
-    bucket.xianshu++;
-    hasSystem = true;
-  }
-  if (tags.includes("yita_yiwu")) {
-    bucket.yita_yiwu++;
-    hasSystem = true;
-  }
-  if (tags.includes("heihe")) {
-    bucket.heihe++;
-    hasSystem = true;
+  for (const key of SYSTEM_TAG_KEYS) {
+    if (tags.includes(key)) {
+      bucket[key] = (bucket[key] ?? 0) + 1;
+      hasSystem = true;
+    }
   }
   if (!hasSystem) {
     bucket.none++;
@@ -652,9 +651,11 @@ function printReport(report: BackfillReport): void {
   }
 
   console.log("\n---- 特点分布（回填前 → 回填后） ----");
-  console.log(`  仙术：${report.traitsBefore.xianshu} → ${report.traitsAfter.xianshu}`);
-  console.log(`  一塔一物：${report.traitsBefore.yita_yiwu} → ${report.traitsAfter.yita_yiwu}`);
-  console.log(`  黑盒：${report.traitsBefore.heihe} → ${report.traitsAfter.heihe}`);
+  for (const key of SYSTEM_TAG_KEYS) {
+    console.log(
+      `  ${SYSTEM_TAGS[key].name}：${report.traitsBefore[key] ?? 0} → ${report.traitsAfter[key] ?? 0}`
+    );
+  }
   console.log(`  无系统特点：${report.traitsBefore.none} → ${report.traitsAfter.none}`);
   console.log(
     `  含用户标签（u:）：${report.traitsBefore.with_user_tags} → ${report.traitsAfter.with_user_tags}`

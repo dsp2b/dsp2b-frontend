@@ -50,6 +50,7 @@ export type ParsedBlueprintInput = {
     count: number;
   } | null;
   stack?: StackInfo | null;
+  mixed_belt?: boolean | null;
 };
 
 export type DetectBlueprintInput = {
@@ -122,6 +123,7 @@ export function detectBlueprint(input: DetectBlueprintInput): DetectedBlueprint 
     buildings,
     stack: parsed?.stack,
     items: validItems,
+    mixed_belt: parsed?.mixed_belt,
   });
 
   return {

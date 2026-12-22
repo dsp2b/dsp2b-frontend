@@ -55,6 +55,8 @@
   "trait_yita_yiwu_desc": "A single logistics station feeds one product.",
   "trait_heihe": "Black box",
   "trait_heihe_desc": "Raw materials in, finished goods out, everything between made inside.",
+  "trait_hundai": "Mixed belt",
+  "trait_hundai_desc": "Multiple ingredients share one conveyor belt, and machines pick from the same belt.",
   "items_label": "Items",
   "items_hint": "Item filters match main products and by-products only.",
   "items_empty": "No items yet. Use the button below to add one.",

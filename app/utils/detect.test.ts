@@ -82,3 +82,23 @@ test("detectBlueprint：老版本服务缺少 items 和 area 时不崩溃，不�
   assert.deepEqual(result.items, []);
   assert.equal(result.area, null);
 });
+
+test("detectBlueprint：透传 parsed.mixed_belt 为 hundai 特点", () => {
+  const withMixed = detectBlueprint({
+    title: "混带产线",
+    parsed: {
+      buildings: [{ item_id: 2303, count: 4, recipe_ids: [1] }],
+      mixed_belt: true,
+    },
+  });
+  assert.deepEqual(withMixed.traits, ["hundai"]);
+
+  const withoutMixed = detectBlueprint({
+    title: "普通产线",
+    parsed: {
+      buildings: [{ item_id: 2303, count: 4, recipe_ids: [1] }],
+      mixed_belt: false,
+    },
+  });
+  assert.deepEqual(withoutMixed.traits, []);
+});

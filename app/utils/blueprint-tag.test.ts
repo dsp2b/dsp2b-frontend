@@ -116,7 +116,7 @@ test("isValidUserTagName：1~20 个码点，全空白不行", () => {
 });
 
 test("SYSTEM_TAGS：系统标签定义完整，key 和 detectSystemTags 输出一致", () => {
-  assert.deepEqual(Object.keys(SYSTEM_TAGS).sort(), ["heihe", "xianshu", "yita_yiwu"]);
+  assert.deepEqual(Object.keys(SYSTEM_TAGS).sort(), ["heihe", "hundai", "xianshu", "yita_yiwu"]);
   for (const [k, v] of Object.entries(SYSTEM_TAGS)) {
     assert.equal(v.key, k);
     assert.equal(v.kind, "system");
@@ -199,8 +199,8 @@ test("铁块《产量25K》单配方：原料进成品出但只有 1 个配方 �
     ["yita_yiwu"]
   );
 });
-test("黑盒 + 仙术 + 一塔一物 可以同时命中，顺序按 SYSTEM_TAGS", () => {
-  // 单站 + 2 个配方 + 封闭 → 一塔一物 + 黑盒；标题含仙术 → 仙术
+test("黑盒 + 仙术 + 一塔一物 + 混带 可以同时命中，顺序按 SYSTEM_TAGS", () => {
+  // 单站 + 2 个配方 + 封闭 → 一塔一物 + 黑盒；标题含仙术 → 仙术；mixed_belt → 混带
   // 配方 1: 铁矿→铁块；配方 2: 铁矿→磁铁。两个都从铁矿出，中间无外供
   const tags = detectSystemTags({
     title: "仙术黑盒",
@@ -210,8 +210,28 @@ test("黑盒 + 仙术 + 一塔一物 可以同时命中，顺序按 SYSTEM_TAGS"
       { item_id: 2302, count: 10, recipe_ids: [1, 2] },
     ],
     items: [{ item_id: 1101, role: "main" }],
+    mixed_belt: true,
   });
-  assert.deepEqual(tags, ["xianshu", "yita_yiwu", "heihe"]);
+  assert.deepEqual(tags, ["xianshu", "yita_yiwu", "heihe", "hundai"]);
+});
+
+test("混带：仅当 mixed_belt 为 true 时返回 hundai", () => {
+  assert.deepEqual(
+    detectSystemTags({ title: "普通蓝图", description: "", buildings: [], mixed_belt: true }),
+    ["hundai"]
+  );
+  assert.deepEqual(
+    detectSystemTags({ title: "普通蓝图", description: "", buildings: [], mixed_belt: false }),
+    []
+  );
+  assert.deepEqual(
+    detectSystemTags({ title: "普通蓝图", description: "", buildings: [], mixed_belt: null }),
+    []
+  );
+  assert.deepEqual(
+    detectSystemTags({ title: "混带蓝图", description: "混带", buildings: [] }),
+    []
+  );
 });
 
 test("黑盒：老数据没有 recipe_ids 字段 → 视为无配方，不判黑盒（不误判）", () => {

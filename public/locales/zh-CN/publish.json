@@ -55,6 +55,8 @@
   "trait_yita_yiwu_desc": "一座物流塔供料，围着它只产一种东西",
   "trait_heihe": "黑盒",
   "trait_heihe_desc": "原料进、成品出，中间产物全部自产",
+  "trait_hundai": "混带",
+  "trait_hundai_desc": "一条传送带上混放多种原料，机器从同一条带上取料",
   "items_label": "物品",
   "items_hint": "按产物筛选时只会匹配主产物和副产。",
   "items_empty": "还没有物品，可以点击下方按钮添加。",
