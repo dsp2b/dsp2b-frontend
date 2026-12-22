@@ -88,6 +88,7 @@ import {
   INLINE_CODE_MAX_BYTES,
   LARGE_CODE_BYTES,
   SLOW_HINT_DELAY_MS,
+  createKeyedCodeLoader,
   formatCodeSize,
   shouldPrefetchCode,
 } from "~/utils/copy-code";
@@ -774,45 +775,37 @@ function BlueprintDetail({ data }: { data: LoaderData }) {
   const [showSlowHint, setShowSlowHint] = useState(false);
   const [fallbackCode, setFallbackCode] = useState<string | null>(null);
   const codeRef = useRef<HTMLTextAreaElement>(null);
-  const inFlightCodeRef = useRef<Promise<string> | null>(null);
   const slowHintTimerRef = useRef<number | null>(null);
+  const [codeLoader] = useState(() =>
+    createKeyedCodeLoader({
+      onLoaded: (_key, code) => {
+        setCodeText(code);
+      },
+    })
+  );
 
   const [prevCodeKey, setPrevCodeKey] = useState(`${bp.id}:${bp.updatetime}`);
   const currentCodeKey = `${bp.id}:${bp.updatetime}`;
+  codeLoader.setActiveKey(currentCodeKey);
   if (prevCodeKey !== currentCodeKey) {
     setPrevCodeKey(currentCodeKey);
     setCodeText(data.inlineCode);
     setCodeOpen(false);
     setCodeLoading(false);
     setCodeError(false);
+    setCopying(false);
     setShowSlowHint(false);
     setFallbackCode(null);
   }
-
-  useEffect(() => {
-    inFlightCodeRef.current = null;
-  }, [currentCodeKey]);
 
   const fetchOrReuseCode = useCallback((): Promise<string> => {
     if (codeText !== null) {
       return Promise.resolve(codeText);
     }
-    if (inFlightCodeRef.current) {
-      return inFlightCodeRef.current;
-    }
-    const p = fetchBlueprintCode(bp.id, bp.updatetime)
-      .then((code) => {
-        setCodeText(code);
-        return code;
-      })
-      .finally(() => {
-        if (inFlightCodeRef.current === p) {
-          inFlightCodeRef.current = null;
-        }
-      });
-    inFlightCodeRef.current = p;
-    return p;
-  }, [bp.id, bp.updatetime, codeText]);
+    return codeLoader.load(currentCodeKey, () =>
+      fetchBlueprintCode(bp.id, bp.updatetime)
+    );
+  }, [bp.id, bp.updatetime, codeLoader, codeText, currentCodeKey]);
 
   // 页面加载完成后按规则后台预取 >100KB 代码；失败静默忽略，点击时重试
   useEffect(() => {
@@ -867,12 +860,17 @@ function BlueprintDetail({ data }: { data: LoaderData }) {
     setCopying(true);
     setShowSlowHint(false);
 
+    const reqKey = currentCodeKey;
     const existing = codeText;
     const needsDownload = existing === null;
+    let slowTimer: number | null = null;
     if (needsDownload && data.codeBytes > LARGE_CODE_BYTES) {
-      slowHintTimerRef.current = window.setTimeout(() => {
-        setShowSlowHint(true);
+      slowTimer = window.setTimeout(() => {
+        if (codeLoader.isActive(reqKey)) {
+          setShowSlowHint(true);
+        }
       }, SLOW_HINT_DELAY_MS);
+      slowHintTimerRef.current = slowTimer;
     }
 
     try {
@@ -881,6 +879,9 @@ function BlueprintDetail({ data }: { data: LoaderData }) {
         pendingCodePromise: needsDownload ? fetchOrReuseCode() : null,
         version: bp.updatetime,
       });
+      if (!codeLoader.isActive(reqKey)) {
+        return;
+      }
       if (result.ok) {
         setCodeText(result.code);
         setCopyCount((c) => c + 1);
@@ -892,12 +893,16 @@ function BlueprintDetail({ data }: { data: LoaderData }) {
         notify.error(t(`copy_err_${result.reason}`));
       }
     } finally {
-      if (slowHintTimerRef.current !== null) {
-        window.clearTimeout(slowHintTimerRef.current);
-        slowHintTimerRef.current = null;
+      if (slowTimer !== null) {
+        window.clearTimeout(slowTimer);
+        if (slowHintTimerRef.current === slowTimer) {
+          slowHintTimerRef.current = null;
+        }
       }
-      setShowSlowHint(false);
-      setCopying(false);
+      if (codeLoader.isActive(reqKey)) {
+        setShowSlowHint(false);
+        setCopying(false);
+      }
     }
   };
 
@@ -936,16 +941,21 @@ function BlueprintDetail({ data }: { data: LoaderData }) {
 
   const loadCodeIfNeeded = useCallback(async () => {
     if (codeText !== null || codeLoading) return;
+    const reqKey = currentCodeKey;
     setCodeLoading(true);
     setCodeError(false);
     try {
       await fetchOrReuseCode();
     } catch {
-      setCodeError(true);
+      if (codeLoader.isActive(reqKey)) {
+        setCodeError(true);
+      }
     } finally {
-      setCodeLoading(false);
+      if (codeLoader.isActive(reqKey)) {
+        setCodeLoading(false);
+      }
     }
-  }, [codeLoading, codeText, fetchOrReuseCode]);
+  }, [codeLoader, codeLoading, codeText, currentCodeKey, fetchOrReuseCode]);
 
   const materials = useMemo(() => groupMaterials(data.products), [data.products]);
   const hasProducts =

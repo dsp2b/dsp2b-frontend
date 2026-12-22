@@ -105,7 +105,7 @@ export const action: ActionFunction = async ({ request, params }) => {
         id: id,
       },
     });
-    if (!oldCollection || user.id != oldCollection.user_id) {
+    if (!oldCollection || oldCollection.status !== 1 || user.id != oldCollection.user_id) {
       return errNotFound(request, ErrCollection.NotFound);
     }
   }
@@ -256,7 +256,7 @@ export const loader: LoaderFunction = async ({ request, params }) => {
         id: id,
       },
     });
-    if (!collection || collection.user_id !== user.id) {
+    if (!collection || collection.status !== 1 || collection.user_id !== user.id) {
       throw await errNotFound(request, ErrCollection.NotFound);
     }
   }

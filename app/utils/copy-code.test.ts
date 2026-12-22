@@ -8,6 +8,7 @@ import {
   blueprintCodeCacheControl,
   blueprintCodeUrl,
   blueprintCodeVersion,
+  createKeyedCodeLoader,
   executeCopyBlueprint,
   formatCodeSize,
   sanitizeBlueprintFilename,
@@ -269,4 +270,51 @@ test("列表卡片与对比视图复制时携带蓝图更新时间版本，换�
     compare,
     /copyBlueprintCode\(\s*bp\.id\s*,\s*\{\s*version:\s*bp\.updatetime\s*\}\s*\)/
   );
+});
+
+test("createKeyedCodeLoader: 切换蓝图后忽略旧预取结果，且不复用旧蓝图的在途请求", async () => {
+  let resolveA!: (v: string) => void;
+  let resolveB!: (v: string) => void;
+  const calls: string[] = [];
+  const loaded: Array<{ key: string; code: string }> = [];
+
+  const loader = createKeyedCodeLoader({
+    fetcher: (key) => {
+      calls.push(key);
+      return new Promise<string>((resolve) => {
+        if (key === "bpA:1") resolveA = resolve;
+        else resolveB = resolve;
+      });
+    },
+    onLoaded: (key, code) => {
+      loaded.push({ key, code });
+    },
+  });
+
+  // 同一蓝图并发调用复用同一个在途 Promise
+  loader.setActiveKey("bpA:1");
+  const pA1 = loader.load("bpA:1");
+  const pA2 = loader.load("bpA:1");
+  assert.equal(pA1, pA2);
+  assert.deepEqual(calls, ["bpA:1"]);
+
+  // 导航到蓝图 B：不应复用 A 的在途请求，应发起 B 的请求
+  loader.setActiveKey("bpB:1");
+  const pB = loader.load("bpB:1");
+  assert.notEqual(pB, pA1);
+  assert.deepEqual(calls, ["bpA:1", "bpB:1"]);
+
+  // A 晚于切换才返回：不得触发 onLoaded 覆盖 B 的状态
+  resolveA("BLUEPRINT:A");
+  assert.equal(await pA1, "BLUEPRINT:A");
+  assert.deepEqual(loaded, []);
+
+  // B 返回：正常触发 onLoaded
+  resolveB("BLUEPRINT:B");
+  assert.equal(await pB, "BLUEPRINT:B");
+  assert.deepEqual(loaded, [{ key: "bpB:1", code: "BLUEPRINT:B" }]);
+
+  // 详情页使用按 key 隔离的加载器保护跨蓝图切换
+  const detail = readFileSync("app/routes/$lng.blueprint.$id.tsx", "utf8");
+  assert.match(detail, /createKeyedCodeLoader/);
 });

@@ -205,3 +205,52 @@ export async function executeCopyBlueprint(opts: {
   await deps.recordCopy(id);
   return { ok: true, code };
 }
+
+/**
+ * 按蓝图版本 key 隔离在途代码拉取：同一 key 并发调用复用同一 Promise，
+ * 切换蓝图后不再复用旧请求，且旧请求晚归时不触发 onLoaded 覆盖新页面状态。
+ */
+export function createKeyedCodeLoader(opts: {
+  fetcher?: (key: string) => Promise<string>;
+  onLoaded?: (key: string, code: string) => void;
+}) {
+  let activeKey: string | null = null;
+  let inFlight: { key: string; promise: Promise<string> } | null = null;
+
+  return {
+    setActiveKey(key: string) {
+      if (activeKey !== key) {
+        activeKey = key;
+        if (inFlight && inFlight.key !== key) {
+          inFlight = null;
+        }
+      }
+    },
+    isActive(key: string): boolean {
+      return activeKey === key;
+    },
+    load(key: string, fetcher?: () => Promise<string>): Promise<string> {
+      if (inFlight && inFlight.key === key) {
+        return inFlight.promise;
+      }
+      const run = fetcher ?? (opts.fetcher ? () => opts.fetcher!(key) : null);
+      if (!run) {
+        return Promise.reject(new Error("Missing fetcher"));
+      }
+      const promise = run()
+        .then((code) => {
+          if (activeKey === key) {
+            opts.onLoaded?.(key, code);
+          }
+          return code;
+        })
+        .finally(() => {
+          if (inFlight?.promise === promise) {
+            inFlight = null;
+          }
+        });
+      inFlight = { key, promise };
+      return promise;
+    },
+  };
+}

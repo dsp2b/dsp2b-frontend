@@ -33,10 +33,11 @@ export async function loader({ request, params }: LoaderFunctionArgs) {
     where: { id },
     select: {
       id: true,
+      status: true,
       blueprint: act === "copy",
     },
   });
-  if (!blueprint) {
+  if (!blueprint || blueprint.status !== 1) {
     return errNotFound(request, ErrBuleprint.NotFound);
   }
 
@@ -48,7 +49,7 @@ export async function loader({ request, params }: LoaderFunctionArgs) {
     const keyword = url.searchParams.get("keyword") || "";
     const [allCollections, links] = await Promise.all([
       prisma.collection.findMany({
-        where: { user_id: user.id },
+        where: { user_id: user.id, status: 1 },
         orderBy: { createtime: "desc" },
       }),
       prisma.blueprint_collection.findMany({
@@ -109,7 +110,7 @@ export async function action({ request, params }: ActionFunctionArgs) {
       const blueprint = await prisma.blueprint.findUnique({
         where: { id },
       });
-      if (!blueprint || blueprint.user_id != user.id) {
+      if (!blueprint || blueprint.status !== 1 || blueprint.user_id != user.id) {
         return errNotFound(request, ErrBuleprint.NotFound);
       }
       const collectionIds = await deleteBlueprint(blueprint);
@@ -140,7 +141,7 @@ export async function action({ request, params }: ActionFunctionArgs) {
       const blueprint = await prisma.blueprint.findUnique({
         where: { id },
       });
-      if (!blueprint) {
+      if (!blueprint || blueprint.status !== 1) {
         return errNotFound(request, ErrBuleprint.NotFound);
       }
       switch (data.action) {
@@ -266,6 +267,7 @@ export async function action({ request, params }: ActionFunctionArgs) {
             where: {
               id: { in: allTargetIds },
               user_id: user.id,
+              status: 1,
             },
             select: { id: true },
           });

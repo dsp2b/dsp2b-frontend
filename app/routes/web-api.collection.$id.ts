@@ -29,7 +29,7 @@ export async function action({ request, params }: ActionFunctionArgs) {
     const oldCollection = await prisma.collection.findUnique({
       where: { id },
     });
-    if (!oldCollection || user.id != oldCollection.user_id) {
+    if (!oldCollection || oldCollection.status !== 1 || user.id != oldCollection.user_id) {
       return errNotFound(request, ErrCollection.NotFound);
     }
     const url = new URL(request.url);
@@ -98,7 +98,7 @@ export async function action({ request, params }: ActionFunctionArgs) {
     const collection = await prisma.collection.findUnique({
       where: { id },
     });
-    if (!collection) {
+    if (!collection || collection.status !== 1) {
       return errNotFound(request, ErrCollection.NotFound);
     }
     const self = user && user.id == collection.user_id;

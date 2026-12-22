@@ -231,7 +231,7 @@ export async function saveBlueprint(
       where: { id },
       include: { blueprint_product: true },
     });
-    if (!oldBlueprint || oldBlueprint.user_id !== user.id) {
+    if (!oldBlueprint || oldBlueprint.status !== 1 || oldBlueprint.user_id !== user.id) {
       return singleError(t, 404, "_form", ErrBuleprint.NotFound);
     }
     const existingCols = await prisma.blueprint_collection.findMany({

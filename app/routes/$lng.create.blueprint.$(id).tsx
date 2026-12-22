@@ -156,7 +156,7 @@ export const loader: LoaderFunction = async ({ request, params }) => {
       where: { id },
       include: { blueprint_product: true },
     });
-    if (!bp || bp.user_id !== user.id) {
+    if (!bp || bp.status !== 1 || bp.user_id !== user.id) {
       throw await errNotFound(request, ErrBuleprint.NotFound);
     }
 
