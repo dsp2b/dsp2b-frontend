@@ -5,6 +5,7 @@ import type { TFunction } from "i18next";
 import { Copy } from "lucide-react";
 
 import { Cover } from "~/components/Cover";
+import { CopyFallbackDialog } from "~/components/CopyFallback";
 import { Button } from "~/components/ui/button";
 import {
   InputSummaryLine,
@@ -41,6 +42,7 @@ function CompareRow({
   const { t } = useTranslation("list");
   const locale = useLocale();
   const [copying, setCopying] = useState(false);
+  const [fallbackCode, setFallbackCode] = useState<string | null>(null);
 
   const summary = cardSummary({
     products: bp.products,
@@ -61,6 +63,8 @@ function CompareRow({
       const res = await copyBlueprintCode(bp.id);
       if (res.ok) {
         notify.success(t("copy_success"));
+      } else if (res.reason === "clipboard") {
+        setFallbackCode(res.code);
       } else {
         notify.error(t(`copy_err_${res.reason}`));
       }
@@ -129,6 +133,18 @@ function CompareRow({
           {!copying && <Copy className="size-3.5" aria-hidden="true" />}
           <span className="max-md:sr-only">{t("copy")}</span>
         </Button>
+        {fallbackCode !== null && (
+          <CopyFallbackDialog
+            open
+            onOpenChange={(open) => {
+              if (!open) setFallbackCode(null);
+            }}
+            blueprintId={bp.id}
+            title={bp.title}
+            code={fallbackCode}
+            namespace="list"
+          />
+        )}
       </td>
     </tr>
   );

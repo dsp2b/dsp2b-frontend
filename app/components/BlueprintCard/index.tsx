@@ -5,6 +5,7 @@ import { Copy, ThumbsUp } from "lucide-react";
 import { cn } from "cn";
 
 import { Cover } from "~/components/Cover";
+import { CopyFallbackDialog } from "~/components/CopyFallback";
 import { ItemIcon } from "~/components/ItemIcon";
 import { UserAvatar } from "~/components/UserAvatar";
 import { Button } from "~/components/ui/button";
@@ -288,6 +289,7 @@ export function BlueprintCard(props: BlueprintCardProps) {
     setCopyCount(initialCopyCount);
   }
   const [copying, setCopying] = useState(false);
+  const [fallbackCode, setFallbackCode] = useState<string | null>(null);
 
   const summary = cardSummary({
     products,
@@ -311,6 +313,8 @@ export function BlueprintCard(props: BlueprintCardProps) {
       if (result.ok) {
         setCopyCount((c) => c + 1);
         notify.success(t("copy_success"));
+      } else if (result.reason === "clipboard") {
+        setFallbackCode(result.code);
       } else {
         notify.error(t(`copy_err_${result.reason}`));
       }
@@ -427,6 +431,20 @@ export function BlueprintCard(props: BlueprintCardProps) {
           </span>
         </Button>
       </div>
+
+      {id && fallbackCode !== null && (
+        <CopyFallbackDialog
+          open
+          onOpenChange={(open) => {
+            if (!open) setFallbackCode(null);
+          }}
+          blueprintId={id}
+          title={title}
+          code={fallbackCode}
+          namespace="list"
+          onCopied={() => setCopyCount((c) => c + 1)}
+        />
+      )}
     </article>
   );
 }

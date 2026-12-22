@@ -46,9 +46,13 @@ import prisma from "~/db.server";
 import { authenticator } from "~/services/auth.server";
 import { UserContext } from "~/context-manager";
 import { usePendingAction, useRequireLogin } from "~/components/auth";
-import { copyBlueprintCode } from "~/components/BlueprintCard/copy";
+import {
+  copyBlueprintCode,
+  fetchBlueprintCode,
+} from "~/components/BlueprintCard/copy";
 import { TraitIcon } from "~/components/BlueprintCard/TraitIcon";
 import BuildingReplace from "~/components/BuildingReplace";
+import { CopyFallbackDialog } from "~/components/CopyFallback";
 import { Cover } from "~/components/Cover";
 import { ImageViewer } from "~/components/ImageViewer";
 import { ItemIcon } from "~/components/ItemIcon";
@@ -113,11 +117,16 @@ import {
   type SprayNoteKind,
 } from "~/utils/material-groups";
 import { useIsDesktop } from "~/lib/use-is-desktop";
+import {
+  INLINE_CODE_MAX_BYTES,
+  LARGE_CODE_BYTES,
+  SLOW_HINT_DELAY_MS,
+  formatCodeSize,
+  shouldPrefetchCode,
+} from "~/utils/copy-code";
 import { layoutUrl } from "~/utils/storage.server";
 import { ossFileUrl } from "~/utils/utils.server";
 
-// 超过约 100 KB 的蓝图代码不在首屏 HTML 里下发，展开或复制时按需请求
-const INLINE_CODE_MAX_BYTES = 100 * 1024;
 const SYSTEM_TRAIT_KEYS = new Set(["xianshu", "yita_yiwu", "heihe"]);
 const KNOWN_PURPOSES = new Set([
   "production",
@@ -175,6 +184,7 @@ interface LoaderData {
     };
   };
   inlineCode: string | null;
+  codeBytes: number;
   pics: string[];
   coverSources: CoverSource[];
   products: DetailProduct[];
@@ -397,6 +407,7 @@ export async function loader({ request, params }: LoaderFunctionArgs) {
       },
     },
     inlineCode,
+    codeBytes,
     pics,
     coverSources: sources,
     products: products.map((p) => ({
@@ -1106,19 +1117,137 @@ function BlueprintDetail({ data }: { data: LoaderData }) {
     }
   };
 
-  // 复制蓝图代码（与卡片共用 copyBlueprintCode）
+  // 蓝图代码状态：优先复用页面下发或已预取/已展开的代码，不重复请求
+  const [codeText, setCodeText] = useState<string | null>(data.inlineCode);
+  const [codeOpen, setCodeOpen] = useState(false);
+  const [codeLoading, setCodeLoading] = useState(false);
+  const [codeError, setCodeError] = useState(false);
+  const [showSlowHint, setShowSlowHint] = useState(false);
+  const [fallbackCode, setFallbackCode] = useState<string | null>(null);
+  const codeRef = useRef<HTMLTextAreaElement>(null);
+  const inFlightCodeRef = useRef<Promise<string> | null>(null);
+  const slowHintTimerRef = useRef<number | null>(null);
+
+  const [prevCodeKey, setPrevCodeKey] = useState(`${bp.id}:${bp.updatetime}`);
+  const currentCodeKey = `${bp.id}:${bp.updatetime}`;
+  if (prevCodeKey !== currentCodeKey) {
+    setPrevCodeKey(currentCodeKey);
+    setCodeText(data.inlineCode);
+    setCodeOpen(false);
+    setCodeLoading(false);
+    setCodeError(false);
+    setShowSlowHint(false);
+    setFallbackCode(null);
+  }
+
+  useEffect(() => {
+    inFlightCodeRef.current = null;
+  }, [currentCodeKey]);
+
+  const fetchOrReuseCode = useCallback((): Promise<string> => {
+    if (codeText !== null) {
+      return Promise.resolve(codeText);
+    }
+    if (inFlightCodeRef.current) {
+      return inFlightCodeRef.current;
+    }
+    const p = fetchBlueprintCode(bp.id, bp.updatetime)
+      .then((code) => {
+        setCodeText(code);
+        return code;
+      })
+      .finally(() => {
+        if (inFlightCodeRef.current === p) {
+          inFlightCodeRef.current = null;
+        }
+      });
+    inFlightCodeRef.current = p;
+    return p;
+  }, [bp.id, bp.updatetime, codeText]);
+
+  // 页面加载完成后按规则后台预取 >100KB 代码；失败静默忽略，点击时重试
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const conn = (
+      navigator as Navigator & { connection?: { saveData?: boolean } }
+    ).connection;
+    if (
+      !shouldPrefetchCode({
+        codeBytes: data.codeBytes,
+        hasCode: codeText !== null,
+        viewportWidth: window.innerWidth,
+        saveData: Boolean(conn?.saveData),
+      })
+    ) {
+      return;
+    }
+
+    let cancelled = false;
+    const run = () => {
+      if (cancelled) return;
+      fetchOrReuseCode().catch(() => {
+        // 后台预取失败不提示
+      });
+    };
+
+    if (document.readyState === "complete") {
+      run();
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    window.addEventListener("load", run, { once: true });
+    return () => {
+      cancelled = true;
+      window.removeEventListener("load", run);
+    };
+  }, [bp.id, bp.updatetime, codeText, data.codeBytes, fetchOrReuseCode]);
+
+  useEffect(() => {
+    return () => {
+      if (slowHintTimerRef.current !== null) {
+        window.clearTimeout(slowHintTimerRef.current);
+      }
+    };
+  }, []);
+
+  // 复制蓝图代码（复用已有代码或预取结果；写入失败弹出兜底对话框/底部面板）
   const handleCopy = async () => {
     if (copying) return;
     setCopying(true);
+    setShowSlowHint(false);
+
+    const existing = codeText;
+    const needsDownload = existing === null;
+    if (needsDownload && data.codeBytes > LARGE_CODE_BYTES) {
+      slowHintTimerRef.current = window.setTimeout(() => {
+        setShowSlowHint(true);
+      }, SLOW_HINT_DELAY_MS);
+    }
+
     try {
-      const result = await copyBlueprintCode(bp.id);
+      const result = await copyBlueprintCode(bp.id, {
+        existingCode: existing,
+        pendingCodePromise: needsDownload ? fetchOrReuseCode() : null,
+        version: bp.updatetime,
+      });
       if (result.ok) {
+        setCodeText(result.code);
         setCopyCount((c) => c + 1);
         notify.success(t("copy_success"));
+      } else if (result.reason === "clipboard") {
+        setCodeText(result.code);
+        setFallbackCode(result.code);
       } else {
         notify.error(t(`copy_err_${result.reason}`));
       }
     } finally {
+      if (slowHintTimerRef.current !== null) {
+        window.clearTimeout(slowHintTimerRef.current);
+        slowHintTimerRef.current = null;
+      }
+      setShowSlowHint(false);
       setCopying(false);
     }
   };
@@ -1155,40 +1284,18 @@ function BlueprintDetail({ data }: { data: LoaderData }) {
     }
   };
 
-  // 蓝图代码折叠区（大代码按需请求 /open-api/blueprint/:id）
-  const [codeText, setCodeText] = useState<string | null>(data.inlineCode);
-  const [codeLoading, setCodeLoading] = useState(false);
-  const [codeError, setCodeError] = useState(false);
-  const codeRef = useRef<HTMLTextAreaElement>(null);
-
   const loadCodeIfNeeded = useCallback(async () => {
     if (codeText !== null || codeLoading) return;
     setCodeLoading(true);
     setCodeError(false);
     try {
-      const resp = await fetch(
-        `/open-api/blueprint/${encodeURIComponent(bp.id)}`,
-        {
-          method: "GET",
-          headers: { Accept: "application/json" },
-        }
-      );
-      if (!resp.ok) {
-        setCodeError(true);
-        return;
-      }
-      const body = (await resp.json()) as { blueprint?: unknown };
-      if (typeof body?.blueprint === "string") {
-        setCodeText(body.blueprint);
-      } else {
-        setCodeError(true);
-      }
+      await fetchOrReuseCode();
     } catch {
       setCodeError(true);
     } finally {
       setCodeLoading(false);
     }
-  }, [bp.id, codeLoading, codeText]);
+  }, [codeLoading, codeText, fetchOrReuseCode]);
 
   const materials = useMemo(() => groupMaterials(data.products), [data.products]);
   const hasProducts =
@@ -1405,6 +1512,15 @@ function BlueprintDetail({ data }: { data: LoaderData }) {
               {!copying && <CopyIcon data-icon="inline-start" aria-hidden="true" />}
               {copying ? t("copying") : t("copy_code")}
             </Button>
+
+            {showSlowHint && (
+              <p
+                role="status"
+                className="hidden text-xs text-muted-foreground md:block"
+              >
+                {t("copy_slow_hint", { size: formatCodeSize(data.codeBytes) })}
+              </p>
+            )}
 
             <Button
               type="button"
@@ -1803,11 +1919,14 @@ function BlueprintDetail({ data }: { data: LoaderData }) {
             </ul>
           </section>
 
-          {/* 蓝图代码：默认收起 */}
+          {/* 蓝图代码：默认收起，展开前不渲染代码文本，避免同一份代码在页面里出现两次 */}
           <details
+            open={codeOpen}
             className="group rounded-lg border border-border bg-card px-4 py-3"
             onToggle={(e) => {
-              if (e.currentTarget.open) {
+              const isOpen = e.currentTarget.open;
+              setCodeOpen(isOpen);
+              if (isOpen) {
                 void loadCodeIfNeeded();
               }
             }}
@@ -1820,52 +1939,54 @@ function BlueprintDetail({ data }: { data: LoaderData }) {
               <span>{t("code_show")}</span>
             </summary>
 
-            <div className="mt-3">
-              {codeLoading ? (
-                <div className="flex items-center gap-2 py-4 text-sm text-muted-foreground">
-                  <Spinner />
-                  <span>{t("code_loading")}</span>
-                </div>
-              ) : codeError ? (
-                <div className="flex items-center justify-between gap-2 rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm text-destructive">
-                  <span>{t("code_load_failed")}</span>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => void loadCodeIfNeeded()}
-                  >
-                    {t("code_retry")}
-                  </Button>
-                </div>
-              ) : codeText !== null ? (
-                <div className="flex flex-col gap-2">
-                  <textarea
-                    ref={codeRef}
-                    readOnly
-                    rows={4}
-                    value={codeText}
-                    aria-label={t("code_show")}
-                    onFocus={(e) => e.currentTarget.select()}
-                    className="w-full resize-y rounded-md border border-border bg-background p-2.5 font-mono text-xs leading-relaxed break-all text-muted-foreground focus-visible:outline-2 focus-visible:outline-ring"
-                  />
-                  <div className="flex justify-end gap-2">
+            {codeOpen && (
+              <div className="mt-3">
+                {codeLoading ? (
+                  <div className="flex items-center gap-2 py-4 text-sm text-muted-foreground">
+                    <Spinner />
+                    <span>{t("code_loading")}</span>
+                  </div>
+                ) : codeError ? (
+                  <div className="flex items-center justify-between gap-2 rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm text-destructive">
+                    <span>{t("code_load_failed")}</span>
                     <Button
                       type="button"
                       variant="outline"
                       size="sm"
-                      onClick={() => {
-                        codeRef.current?.focus();
-                        codeRef.current?.select();
-                      }}
+                      onClick={() => void loadCodeIfNeeded()}
                     >
-                      <CheckIcon data-icon="inline-start" aria-hidden="true" />
-                      {t("code_select_all")}
+                      {t("code_retry")}
                     </Button>
                   </div>
-                </div>
-              ) : null}
-            </div>
+                ) : codeText !== null ? (
+                  <div className="flex flex-col gap-2">
+                    <textarea
+                      ref={codeRef}
+                      readOnly
+                      rows={4}
+                      value={codeText}
+                      aria-label={t("code_show")}
+                      onFocus={(e) => e.currentTarget.select()}
+                      className="w-full resize-y rounded-md border border-border bg-background p-2.5 font-mono text-xs leading-relaxed break-all text-muted-foreground focus-visible:outline-2 focus-visible:outline-ring"
+                    />
+                    <div className="flex justify-end gap-2">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => {
+                          codeRef.current?.focus();
+                          codeRef.current?.select();
+                        }}
+                      >
+                        <CheckIcon data-icon="inline-start" aria-hidden="true" />
+                        {t("code_select_all")}
+                      </Button>
+                    </div>
+                  </div>
+                ) : null}
+              </div>
+            )}
           </details>
         </div>
       </div>
@@ -1885,7 +2006,30 @@ function BlueprintDetail({ data }: { data: LoaderData }) {
           {!copying && <CopyIcon data-icon="inline-start" aria-hidden="true" />}
           {copying ? t("copying") : t("copy_code")}
         </Button>
+        {showSlowHint && (
+          <p
+            role="status"
+            className="mt-1.5 text-center text-xs text-muted-foreground"
+          >
+            {t("copy_slow_hint", { size: formatCodeSize(data.codeBytes) })}
+          </p>
+        )}
       </div>
+
+      {/* 复制失败兜底对话框 / 底部面板 */}
+      {fallbackCode !== null && (
+        <CopyFallbackDialog
+          open
+          onOpenChange={(open) => {
+            if (!open) setFallbackCode(null);
+          }}
+          blueprintId={bp.id}
+          title={bp.title}
+          code={fallbackCode}
+          namespace="detail"
+          onCopied={() => setCopyCount((c) => c + 1)}
+        />
+      )}
 
       {/* 图片放大查看器 */}
       {viewerIndex !== null && viewerImages.length > 0 && (
