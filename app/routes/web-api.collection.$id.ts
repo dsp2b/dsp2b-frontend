@@ -34,6 +34,11 @@ export async function action({ request, params }: ActionFunctionArgs) {
     }
     const url = new URL(request.url);
     const deletedBlueprintIds: string[] = [];
+    // 删除后要重新打包的蓝图集：原上级，以及被删蓝图所在的其他蓝图集（可能是别人的）
+    const toRepack = new Set<string>();
+    if (oldCollection.parent_id) {
+      toRepack.add(oldCollection.parent_id);
+    }
     await prisma.$transaction(
       async (tx) => {
         if (url.searchParams.get("delete_blueprint") == "true") {
@@ -48,6 +53,16 @@ export async function action({ request, params }: ActionFunctionArgs) {
               blueprint: true,
             },
           });
+          const links = await tx.blueprint_collection.findMany({
+            where: {
+              blueprint_id: { in: list.map((val) => val.blueprint.id) },
+              collection_id: { not: id },
+            },
+            select: { collection_id: true },
+          });
+          for (const link of links) {
+            toRepack.add(link.collection_id);
+          }
           await Promise.all(
             list.map((val) => {
               deletedBlueprintIds.push(val.blueprint.id);
@@ -77,9 +92,8 @@ export async function action({ request, params }: ActionFunctionArgs) {
     if (deletedBlueprintIds.length > 0) {
       await Promise.all(deletedBlueprintIds.map((bid) => removeCover(bid)));
     }
-    // 删除后通知原上级重建下载包
-    if (oldCollection.parent_id) {
-      notifyCollectionUpdate(oldCollection.parent_id);
+    for (const cid of toRepack) {
+      notifyCollectionUpdate(cid);
     }
     return success();
   }

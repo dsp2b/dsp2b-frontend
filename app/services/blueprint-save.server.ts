@@ -615,7 +615,23 @@ export async function saveBlueprint(
     await recountTagUsage(touchedTags);
   }
 
-  for (const cid of [...addedCollections, ...removedCollections]) {
+  const toRepack = new Set([...addedCollections, ...removedCollections]);
+  // 下载包里有标题、说明和代码：改了就通知所有包含它的蓝图集，包括别人的
+  if (
+    oldBlueprint &&
+    (codeChanged ||
+      value.title !== oldBlueprint.title ||
+      value.description !== (oldBlueprint.description ?? ""))
+  ) {
+    const links = await prisma.blueprint_collection.findMany({
+      where: { blueprint_id: savedId },
+      select: { collection_id: true },
+    });
+    for (const link of links) {
+      toRepack.add(link.collection_id);
+    }
+  }
+  for (const cid of toRepack) {
     notifyCollectionUpdate(cid, savedId);
   }
 
