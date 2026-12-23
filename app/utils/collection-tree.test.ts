@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import type { collection } from "@prisma/client";
 import {
   buildCollectionTree,
-  descendantIds,
   flattenTree,
   searchCollections,
   selectableParents,
@@ -60,21 +59,6 @@ test("flattenTree：成环的旧数据不会死循环，每个节点只出现一
     { id: "a", title: "A", path: ["A"], depth: 0 },
     { id: "b", title: "B", path: ["A", "B"], depth: 1 },
   ]);
-});
-
-test("descendantIds：包含所有层级的下级，不含自己；叶子或未知 id 为空", () => {
-  assert.deepEqual(descendantIds(TREE, "r"), ["a", "a1", "b"]);
-  assert.deepEqual(descendantIds(TREE, "a"), ["a1"]);
-  assert.deepEqual(descendantIds(TREE, "a1"), []);
-  assert.deepEqual(descendantIds(TREE, "nope"), []);
-});
-
-test("descendantIds：成环时能结束", () => {
-  const a = { id: "a", title: "A" } as CollectionTree;
-  const b = { id: "b", title: "B", children: [a] } as CollectionTree;
-  a.children = [b];
-  assert.deepEqual(descendantIds([a], "a"), ["b"]);
-  assert.deepEqual(descendantIds([a], "b"), ["a"]);
 });
 
 test("selectableParents：去掉自己和全部下级，其余保持树形和顺序", () => {

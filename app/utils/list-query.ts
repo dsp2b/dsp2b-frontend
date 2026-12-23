@@ -32,8 +32,6 @@ export interface ListQuery {
 }
 
 export interface ListWhereOptions {
-  userId?: string;
-  collectionId?: string;
   extraWhere?: Record<string, unknown>;
 }
 
@@ -62,16 +60,6 @@ const SORT_SET = new Set<string>(VALID_SORTS);
 const POSITIVE_INT_RE = /^[1-9]\d*$/;
 const MAX_ITEMS = 20;
 const MAX_KEYWORD_LENGTH = 100;
-
-/**
- * MongoDB + Prisma 下 { field: null } 匹配不到缺失字段的旧文档，
- * 需要显式用 OR [{ field: null }, { field: { isSet: false } }]。
- */
-export function isNullOrUnset(field: string): Record<string, unknown> {
-  return {
-    OR: [{ [field]: null }, { [field]: { isSet: false } }],
-  };
-}
 
 /**
  * 有效产出筛选条件：新数据为 main / byproduct；旧数据无 role 字段且 count > 0。
@@ -243,37 +231,12 @@ export function toSearch(
 
 export function listWhere(
   query: ListQuery,
-  scope?: ListScope | ListWhereOptions
+  options?: ListWhereOptions
 ): Record<string, unknown> {
   const and: Record<string, unknown>[] = [];
 
-  if (scope && typeof scope === "object") {
-    if (scope.userId) {
-      and.push({ user_id: scope.userId });
-    }
-    if (scope.collectionId) {
-      if (query.root === false) {
-        and.push({
-          blueprint_collection: {
-            some: { collection_id: scope.collectionId },
-          },
-        });
-      } else {
-        and.push({
-          blueprint_collection: {
-            some: {
-              OR: [
-                { collection_id: scope.collectionId },
-                { root_collection_id: scope.collectionId },
-              ],
-            },
-          },
-        });
-      }
-    }
-    if (scope.extraWhere && Object.keys(scope.extraWhere).length > 0) {
-      and.push(scope.extraWhere);
-    }
+  if (options?.extraWhere && Object.keys(options.extraWhere).length > 0) {
+    and.push(options.extraWhere);
   }
 
   if (query.items.length > 0) {

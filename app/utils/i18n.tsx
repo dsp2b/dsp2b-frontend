@@ -47,18 +47,3 @@ export function getLocaleByURL(url: string) {
   }
   return "";
 }
-
-export function getLocaleName(locale: string) {
-  let split = locale.split("-");
-  let lng = split[0];
-  if (split.length === 1) {
-    if (lngMap[lng] && lngMap[lng][locale]) {
-      return lngMap[lng][locale].name;
-    }
-  } else if (split.length === 2) {
-    if (lngMap[lng] && lngMap[lng][locale]) {
-      return lngMap[lng][locale].name;
-    }
-  }
-  return "";
-}

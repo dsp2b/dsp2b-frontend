@@ -43,7 +43,7 @@ export const tools: Tool[] = [
     featureKeys: ["svlik_point_1"],
     gameVersion: "0.10.35",
     gameVersionKey: "game_version",
-    icon: "/images/tools/processor.png",
+    icon: "/images/icons/item_recipe/processor.png",
   },
   {
     id: "dsp_calc",
@@ -55,6 +55,6 @@ export const tools: Tool[] = [
     featureKeys: ["dsp_calc_point_1"],
     gameVersion: "0.10.31",
     gameVersionKey: "game_version",
-    icon: "/images/tools/quantum-processor.png",
+    icon: "/images/icons/item_recipe/quantum-processor.png",
   },
 ];

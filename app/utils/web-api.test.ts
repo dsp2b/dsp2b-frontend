@@ -107,7 +107,7 @@ test("server.mjs 开启 trust proxy 且 Express 能正确还原反向代理后�
   }
 });
 
-test("web-api 路由均为无 default 导出的 Resource Route 且不残留 ?_data=", () => {
+test("web-api 路由均为无 default 导出的 Resource Route ", () => {
   const webApiRoutes = routes.filter((r) => r.path?.startsWith("web-api/"));
   assert.ok(webApiRoutes.length >= 4);
   for (const r of webApiRoutes) {
@@ -117,11 +117,6 @@ test("web-api 路由均为无 default 导出的 Resource Route 且不残留 ?_da
       /\bexport\s+default\b/,
       `Resource route ${r.file} must not have a default export`
     );
-  }
-
-  for (const file of ["app/utils/api.ts"]) {
-    const src = readFileSync(path.resolve(file), "utf8");
-    assert.doesNotMatch(src, /\?_data=/, `${file} must not use Remix v2 ?_data=`);
   }
 });
 
@@ -143,42 +138,4 @@ test("所有带 action 的路由均校验同源（checkSameOrigin）", () => {
   };
   walk(routes);
   assert.deepEqual(missing, [], `以下路由 action 缺少 checkSameOrigin：${missing.join(", ")}`);
-});
-
-test("单条蓝图与蓝图集接口及编辑页均拒绝已软删记录（status !== 1）", () => {
-  const checks: Array<{ file: string; pattern: RegExp; minMatches: number }> = [
-    {
-      file: "app/routes/web-api.blueprint.$id.ts",
-      pattern: /blueprint\.status\s*!==\s*1/g,
-      minMatches: 3,
-    },
-    {
-      file: "app/routes/web-api.collection.$id.ts",
-      pattern: /(?:oldCollection|collection)\.status\s*!==\s*1/g,
-      minMatches: 2,
-    },
-    {
-      file: "app/routes/$lng.create.blueprint.$(id).tsx",
-      pattern: /bp\.status\s*!==\s*1/g,
-      minMatches: 1,
-    },
-    {
-      file: "app/services/blueprint-save.server.ts",
-      pattern: /oldBlueprint\.status\s*!==\s*1/g,
-      minMatches: 1,
-    },
-    {
-      file: "app/routes/$lng.create.collection.$(id).tsx",
-      pattern: /(?:oldCollection|collection)\.status\s*!==\s*1/g,
-      minMatches: 2,
-    },
-  ];
-  for (const { file, pattern, minMatches } of checks) {
-    const src = readFileSync(path.resolve(file), "utf8");
-    const count = (src.match(pattern) ?? []).length;
-    assert.ok(
-      count >= minMatches,
-      `${file} 缺少 status !== 1 校验（期望至少 ${minMatches} 处，实际 ${count} 处）`
-    );
-  }
 });

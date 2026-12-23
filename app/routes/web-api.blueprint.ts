@@ -40,7 +40,7 @@ export async function loader({ request }: LoaderFunctionArgs) {
   if (url.searchParams.get("action") === "count") {
     try {
       const query = parseListQuery(url.searchParams, "home");
-      const where = listWhere(query, "home") as Prisma.blueprintWhereInput;
+      const where = listWhere(query) as Prisma.blueprintWhereInput;
       const total = await prisma.blueprint.count({ where });
       return json({ code: 0, data: { total } });
     } catch (e) {

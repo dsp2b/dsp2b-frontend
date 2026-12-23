@@ -75,6 +75,3 @@ export const isHeihe = (input: HeiheInput) => {
   const { recipes, external, finals } = analyzeClosure(input);
   return recipes >= 2 && external.length === 0 && finals.length > 0;
 };
-
-// 给回填脚本/调试用：原料表
-export const rawMaterialNames = () => [...RAW_MATERIALS].map((i) => ITEM_NAMES[i] || String(i));

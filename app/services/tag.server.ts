@@ -1,4 +1,4 @@
-// 文字标签的服务端操作：解析定义、用户标签建/合并、热度维护、搜索面板数据。
+// 文字标签的服务端操作：解析定义、热度维护、搜索面板数据。
 //
 // 蓝图上存的是标签 key（blueprint.tag String[]），显示文案和颜色从 tag_def 取。
 // 系统标签（kind=system）定义在代码里（SYSTEM_TAGS），不依赖库里有行——这样回填/识别
@@ -8,7 +8,6 @@ import prisma from "~/db.server";
 import {
   SYSTEM_TAGS,
   SYSTEM_TAG_KEYS,
-  userTagKey,
   type TagDef,
 } from "~/utils/blueprint-tag";
 
@@ -64,40 +63,6 @@ export const listTagDefs = async (opts?: { userLimit?: number }) => {
       icon: "tag" as const,
     })),
   };
-};
-
-// 用户输入标签名 → 找到或创建 tag_def，返回 key。
-// 重名合并靠 key 上的唯一索引：并发建同名时 upsert 保证只有一行。
-export const upsertUserTag = async (
-  name: string,
-  createdBy?: string | null
-): Promise<string> => {
-  const key = userTagKey(name);
-  if (!key) throw new Error("invalid tag name");
-  await prisma.tag_def.upsert({
-    where: { key },
-    create: {
-      key,
-      name: name.trim(),
-      kind: "user",
-      ...(createdBy ? { created_by: createdBy } : {}),
-    },
-    update: {},
-  });
-  return key;
-};
-
-// 用户输入标签名 → 只找已有的 tag_def，返回 key；不存在返回 null（不创建）。
-// 一之哥定：标签体系先只开系统识别的三个 + 已有的用户标签，不允许用户自建新标签。
-// 所以上传/编辑的入口都走这个，upsertUserTag 只留给回填脚本和后台用。
-export const findUserTag = async (name: string): Promise<string | null> => {
-  const key = userTagKey(name);
-  if (!key) return null;
-  const row = await prisma.tag_def.findUnique({
-    where: { key },
-    select: { key: true },
-  });
-  return row ? key : null;
 };
 
 // 保证系统标签的字典行存在（幂等）

@@ -4,7 +4,6 @@ import {
   activeNavSection,
   buildSearchTarget,
   isAuthPath,
-  replaceSearchParam,
   switchLocalePath,
 } from "./nav.ts";
 
@@ -117,25 +116,4 @@ test("buildSearchTarget：选物品跳首页带 tags 与 product_sort，首页�
     }),
     "/zh-CN?keyword=%E6%88%B4%E6%A3%AE%E7%90%83"
   );
-});
-
-test("replaceSearchParam：精确匹配参数名并对值编码", () => {
-  // "tag" 不应误匹配 "tags" 或 "mytag"
-  const r1 = replaceSearchParam("?tags=1101&mytag=foo", { tag: "xianshu" });
-  const sp1 = new URLSearchParams(r1);
-  assert.equal(sp1.get("tags"), "1101");
-  assert.equal(sp1.get("mytag"), "foo");
-  assert.equal(sp1.get("tag"), "xianshu");
-
-  // 特殊字符必须编码，不能破坏后续参数
-  const r2 = replaceSearchParam("?sort=copy", { keyword: "a&b=c 铁块" });
-  const sp2 = new URLSearchParams(r2);
-  assert.equal(sp2.get("sort"), "copy");
-  assert.equal(sp2.get("keyword"), "a&b=c 铁块");
-
-  // 替换已有参数
-  const r3 = replaceSearchParam("?page=1&sort=latest", { page: 2 });
-  const sp3 = new URLSearchParams(r3);
-  assert.equal(sp3.get("page"), "2");
-  assert.equal(sp3.get("sort"), "latest");
 });

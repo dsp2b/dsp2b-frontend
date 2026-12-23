@@ -39,7 +39,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   const [t, tSeo, data] = await Promise.all([
     i18next.getFixedT(request),
     i18next.getFixedT(request, "seo"),
-    blueprintList(request, { scope: "home" }),
+    blueprintList(request),
   ]);
   return json({
     ...data,

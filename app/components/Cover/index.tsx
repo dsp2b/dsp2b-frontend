@@ -1,6 +1,6 @@
 import { type CSSProperties, startTransition, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CoverIcons, CoverSource } from "~/utils/cover";
-import { BUILDING_ICON_PATHS } from "./buildingIcons";
+import { itemIconPath } from "~/utils/item-name";
 import { ICON_LAYOUTS, type IconSlotIndex, type IconSlotSpec } from "./iconLayouts";
 
 // 封面在深浅色主题下均使用深色底，蓝图图标封面沿用游戏蓝色底
@@ -35,7 +35,7 @@ function getIconPath(icons: CoverIcons, slot: IconSlotIndex): string | undefined
 }
 
 function getBuildingIconPath(source: Extract<CoverSource, { kind: "building" }>): string | undefined {
-  return source.icon_path || BUILDING_ICON_PATHS[source.item_id];
+  return source.icon_path || itemIconPath(source.item_id);
 }
 
 function isRenderableSource(source: CoverSource): boolean {

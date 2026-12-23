@@ -1,7 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  OUTPUT_PRODUCT_WHERE,
   listWhere,
   parseListQuery,
   toSearch,
@@ -143,7 +142,7 @@ test("toSearch 生成最短查询串并省略默认值", () => {
 });
 
 test("listWhere 组合 AND 条件、产物 hasSome、特点 hasEvery、关键词字面匹配", () => {
-  const empty = listWhere(parseListQuery(new URLSearchParams(), "home"), "home");
+  const empty = listWhere(parseListQuery(new URLSearchParams(), "home"));
   assert.deepEqual(empty, {});
 
   const q = parseListQuery(
@@ -152,7 +151,7 @@ test("listWhere 组合 AND 条件、产物 hasSome、特点 hasEvery、关键词
     ),
     "home"
   );
-  const w = listWhere(q, "home");
+  const w = listWhere(q);
   assert.deepEqual(w, {
     AND: [
       { tags_id: { hasSome: [1101, 1104] } },
@@ -162,41 +161,15 @@ test("listWhere 组合 AND 条件、产物 hasSome、特点 hasEvery、关键词
     ],
   });
 
-  // collection 作用域（默认含下级 vs root=false 仅直属）
-  const colAll = listWhere(parseListQuery(new URLSearchParams(), "collection"), {
-    collectionId: "col1",
+  // 蓝图集和用户主页把范围条件放进 extraWhere，与筛选条件同时满足
+  const scoped = { user_id: "u1" };
+  assert.deepEqual(listWhere(q, { extraWhere: scoped }), {
+    AND: [scoped, ...(w.AND as unknown[])],
   });
-  assert.deepEqual(colAll, {
-    blueprint_collection: {
-      some: {
-        OR: [{ collection_id: "col1" }, { root_collection_id: "col1" }],
-      },
-    },
-  });
-
-  const colDirect = listWhere(
-    parseListQuery(new URLSearchParams("root=false"), "collection"),
-    { collectionId: "col1" }
+  assert.deepEqual(
+    listWhere(parseListQuery("", "user"), { extraWhere: scoped }),
+    scoped
   );
-  assert.deepEqual(colDirect, {
-    blueprint_collection: {
-      some: { collection_id: "col1" },
-    },
-  });
-});
-
-test("OUTPUT_PRODUCT_WHERE 同时兼容新角色与旧数据缺失 role 字段", () => {
-  assert.deepEqual(OUTPUT_PRODUCT_WHERE, {
-    OR: [
-      { role: { in: ["main", "byproduct"] } },
-      {
-        AND: [
-          { OR: [{ role: null }, { role: { isSet: false } }] },
-          { count: { gt: 0 } },
-        ],
-      },
-    ],
-  });
 });
 
 test("listWhere 把标题关键字里的正则符号当普通文字", () => {

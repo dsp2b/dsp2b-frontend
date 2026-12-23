@@ -81,38 +81,6 @@ export function flattenTree(tree: CollectionNode[]): FlatCollection[] {
   return list;
 }
 
-export function descendantIds(tree: CollectionTree[], id: string): string[] {
-  const ids: string[] = [];
-  const walked = new Set<string>();
-  const collected = new Set<string>([id]);
-  let found = false;
-  const collect = (node: CollectionTree) => {
-    (node.children ?? []).forEach((child) => {
-      // 成环的旧数据会走回起点，起点不算自己的下级
-      if (collected.has(child.id)) {
-        return;
-      }
-      collected.add(child.id);
-      ids.push(child.id);
-      collect(child);
-    });
-  };
-  const walk = (node: CollectionTree) => {
-    if (found || walked.has(node.id)) {
-      return;
-    }
-    walked.add(node.id);
-    if (node.id === id) {
-      found = true;
-      collect(node);
-      return;
-    }
-    (node.children ?? []).forEach(walk);
-  };
-  tree.forEach(walk);
-  return ids;
-}
-
 // 能作为 currentId 上级的节点：整棵树去掉它自己（下级随之去掉）
 export function selectableParents(
   tree: CollectionTree[],

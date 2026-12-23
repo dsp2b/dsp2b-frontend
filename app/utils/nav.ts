@@ -100,18 +100,3 @@ export function buildSearchTarget({
   const qs = sp.toString();
   return qs ? `${homePath}?${qs}` : homePath;
 }
-
-export function replaceSearchParam(
-  search: string,
-  params: { [key: string]: any }
-): string {
-  const sp = new URLSearchParams(search);
-  for (const [key, value] of Object.entries(params)) {
-    if (value === undefined || value === null) {
-      sp.delete(key);
-    } else {
-      sp.set(key, String(value));
-    }
-  }
-  return sp.toString();
-}

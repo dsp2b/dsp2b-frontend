@@ -145,22 +145,3 @@ export const detectSystemTags = (input: SystemTagInput): string[] => {
   if (isHundai(input)) set.add("hundai");
   return SYSTEM_TAG_KEYS.filter((k) => set.has(k));
 };
-
-// 用户标签 key：按名字规范化生成（小写、去空白、NFKC），同名同 key 实现重名合并。
-// 加 u: 前缀和系统标签隔开，防止用户建一个叫 "xianshu" 的标签撞上系统标签。
-export const userTagKey = (name: string) => {
-  const norm = (name || "")
-    .normalize("NFKC")
-    .toLowerCase()
-    .replace(/\s+/g, "")
-    .trim();
-  return norm ? "u:" + norm : "";
-};
-
-// 用户输入的标签名合法性：1~20 个字符（按 Unicode 码点数），不能全是空白
-export const USER_TAG_NAME_MAX = 20;
-export const isValidUserTagName = (name: string) => {
-  const n = (name || "").trim();
-  const len = Array.from(n).length;
-  return len >= 1 && len <= USER_TAG_NAME_MAX;
-};

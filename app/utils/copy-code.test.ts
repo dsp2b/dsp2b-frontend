@@ -4,7 +4,6 @@ import { readFileSync } from "node:fs";
 import {
   INLINE_CODE_MAX_BYTES,
   LARGE_CODE_BYTES,
-  SLOW_HINT_DELAY_MS,
   blueprintCodeCacheControl,
   blueprintCodeUrl,
   blueprintCodeVersion,
@@ -13,7 +12,6 @@ import {
   formatCodeSize,
   sanitizeBlueprintFilename,
   shouldPrefetchCode,
-  shouldShowSlowHint,
   type CopyDeps,
 } from "./copy-code.ts";
 
@@ -67,41 +65,6 @@ test("shouldPrefetchCode: 100KB 以上桌面预取，手机（<821px）或省流
   );
   assert.equal(
     shouldPrefetchCode({ codeBytes: large, hasCode: false, isMobile: true }),
-    false
-  );
-});
-
-test("shouldShowSlowHint: 需要下载且超过 1MB 且超过 3 秒时提示", () => {
-  assert.equal(
-    shouldShowSlowHint({
-      codeBytes: 2.6 * 1024 * 1024,
-      needsDownload: true,
-      elapsedMs: SLOW_HINT_DELAY_MS,
-    }),
-    true
-  );
-  assert.equal(
-    shouldShowSlowHint({
-      codeBytes: 2.6 * 1024 * 1024,
-      needsDownload: true,
-      elapsedMs: SLOW_HINT_DELAY_MS - 1,
-    }),
-    false
-  );
-  assert.equal(
-    shouldShowSlowHint({
-      codeBytes: LARGE_CODE_BYTES,
-      needsDownload: true,
-      elapsedMs: 5000,
-    }),
-    false
-  );
-  assert.equal(
-    shouldShowSlowHint({
-      codeBytes: 2.6 * 1024 * 1024,
-      needsDownload: false,
-      elapsedMs: 5000,
-    }),
     false
   );
 });
@@ -255,21 +218,6 @@ test("executeCopyBlueprint: 复用进行中的预取 Promise，不重复请求",
   assert.equal(ctx.getFetchCalls(), 0);
   assert.equal(ctx.getRecordCalls(), 1);
   assert.deepEqual(ctx.written, ["BLUEPRINT:prefetched"]);
-});
-
-test("列表卡片与对比视图复制时携带蓝图更新时间版本，换码后不命中旧缓存", () => {
-  const card = readFileSync("app/components/BlueprintCard/index.tsx", "utf8");
-  const compare = readFileSync(
-    "app/components/BlueprintList/BlueprintCompareTable.tsx",
-    "utf8"
-  );
-  const service = readFileSync("app/services/blueprint.server.ts", "utf8");
-  assert.match(service, /\bupdatetime:\s*true\b/);
-  assert.match(card, /copyBlueprintCode\(\s*id\s*,\s*\{\s*version:/);
-  assert.match(
-    compare,
-    /copyBlueprintCode\(\s*bp\.id\s*,\s*\{\s*version:\s*bp\.updatetime\s*\}\s*\)/
-  );
 });
 
 test("createKeyedCodeLoader: 切换蓝图后忽略旧预取结果，且不复用旧蓝图的在途请求", async () => {

@@ -1,5 +1,4 @@
 import { detectPurpose } from "./blueprint-purpose.ts";
-import { markdownToPlainText } from "./plain-text.ts";
 
 export interface MaterialInput {
   item_id: number;
@@ -226,12 +225,4 @@ export function sprayNote(
     (b) => b.item_id === SPRAY_COATER_ID && b.count > 0
   );
   return hasSpray ? "proliferated" : "no_proliferator";
-}
-
-/** 去除常见 Markdown 语法，生成适合 meta description 的纯文本摘要 */
-export function stripMarkdown(
-  md?: string | null,
-  maxLen: number = 160
-): string {
-  return markdownToPlainText(md, maxLen);
 }

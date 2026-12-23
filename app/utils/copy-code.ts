@@ -71,18 +71,6 @@ export function shouldPrefetchCode(opts: {
   return true;
 }
 
-export function shouldShowSlowHint(opts: {
-  codeBytes: number;
-  needsDownload: boolean;
-  elapsedMs: number;
-}): boolean {
-  return (
-    opts.needsDownload &&
-    opts.codeBytes > LARGE_CODE_BYTES &&
-    opts.elapsedMs >= SLOW_HINT_DELAY_MS
-  );
-}
-
 export function formatCodeSize(bytes: number): string {
   const safe = Math.max(0, bytes);
   if (safe >= 1024 * 1024) {

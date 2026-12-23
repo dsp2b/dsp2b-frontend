@@ -36,7 +36,6 @@
   "no_product_with_purpose": "{{purpose}}，不生产物品",
   "no_product_generic": "不生产物品",
   "copy": "复制",
-  "copying": "复制中…",
   "copy_aria": "复制 {{title}}，已被复制 {{count}} 次",
   "copy_success": "已复制蓝图代码",
   "copy_err_not_found": "复制失败：蓝图不存在",

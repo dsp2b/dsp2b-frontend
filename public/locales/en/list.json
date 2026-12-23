@@ -36,7 +36,6 @@
   "no_product_with_purpose": "{{purpose}}, makes no items",
   "no_product_generic": "Makes no items",
   "copy": "Copy",
-  "copying": "Copying…",
   "copy_aria": "Copy {{title}}, copied {{count}} times",
   "copy_success": "Blueprint code copied",
   "copy_err_not_found": "Copy failed: blueprint not found",

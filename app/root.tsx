@@ -114,7 +114,6 @@ export const loader = async ({ request }: { request: Request }) => {
   return {
     locale,
     darkMode: resolvedTheme,
-    styleMode: serializeThemePreference(themePreference),
     themePreference,
     user,
     i18n: {
@@ -247,9 +246,6 @@ export default function App() {
     navigate(target, { replace: true });
   };
 
-  const styleMode =
-    themePreference === "system" ? "auto" : themePreference;
-
   // 仅在服务端把当前路由已加载的翻译随 HTML 下发，避免客户端水合前发起多条 /locales/*.json 请求
   let i18nBootstrapJson = "";
   if (typeof window === "undefined") {
@@ -293,12 +289,7 @@ export default function App() {
       </head>
       <body>
         <UserContext.Provider
-          value={{
-            darkMode: resolvedTheme,
-            styleMode,
-            locale,
-            user,
-          }}
+          value={{ locale, user }}
         >
           <NavigationProcess />
           <MainLayout
@@ -383,12 +374,7 @@ export function ErrorBoundary() {
       </head>
       <body>
         <UserContext.Provider
-          value={{
-            darkMode: resolvedTheme,
-            styleMode: themePreference === "system" ? "auto" : themePreference,
-            locale,
-            user: rootData?.user ?? undefined,
-          }}
+          value={{ locale, user: rootData?.user ?? undefined }}
         >
           <MainLayout
             locale={locale}

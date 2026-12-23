@@ -4,8 +4,6 @@ import {
   detectSystemTags,
   isXianshu,
   isYitaYiwu,
-  userTagKey,
-  isValidUserTagName,
   SYSTEM_TAGS,
 } from "./blueprint-tag.ts";
 import { detectStackXianshu, isXianshuByStack } from "./blueprint-xianshu.ts";
@@ -90,29 +88,6 @@ test("isYitaYiwu：需要恰好 1 种主产物，副产不计为主产物，缺�
 
 test("detectCategories：空建筑列表 → 无分类", () => {
   assert.deepEqual(detectSystemTags({ title: "空", description: "", buildings: [] }), []);
-});
-
-test("userTagKey：按名字规范化，同名同 key（重名合并），加 u: 前缀和系统标签隔开", () => {
-  assert.equal(userTagKey("黑盒"), "u:黑盒");
-  assert.equal(userTagKey("  黑盒  "), "u:黑盒");
-  assert.equal(userTagKey("Newbie Friendly"), "u:newbiefriendly");
-  assert.equal(userTagKey("ＡＢＣ"), "u:abc"); // NFKC 全角转半角
-  assert.equal(userTagKey("xianshu"), "u:xianshu"); // 不会撞系统标签 key
-  assert.notEqual(userTagKey("xianshu"), "xianshu");
-  assert.equal(userTagKey(""), "");
-  assert.equal(userTagKey("   "), "");
-});
-
-test("isValidUserTagName：1~20 个码点，全空白不行", () => {
-  assert.equal(isValidUserTagName("黑盒"), true);
-  assert.equal(isValidUserTagName("  黑盒  "), true);
-  assert.equal(isValidUserTagName(""), false);
-  assert.equal(isValidUserTagName("   "), false);
-  assert.equal(isValidUserTagName("a".repeat(20)), true);
-  assert.equal(isValidUserTagName("a".repeat(21)), false);
-  // 中文按码点算，不按字节数
-  assert.equal(isValidUserTagName("黑".repeat(20)), true);
-  assert.equal(isValidUserTagName("黑".repeat(21)), false);
 });
 
 test("SYSTEM_TAGS：系统标签定义完整，key 和 detectSystemTags 输出一致", () => {

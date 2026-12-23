@@ -15,7 +15,6 @@ import {
   OUTPUT_PRODUCT_WHERE,
   type ListPurpose,
   type ListQuery,
-  type ListScope,
   listWhere,
   parseListQuery,
 } from "~/utils/list-query";
@@ -498,28 +497,10 @@ export async function queryBlueprintPage(params: {
   };
 }
 
-export async function blueprintList(
-  request: Request,
-  options?: {
-    user_id?: string;
-    collection?: string;
-    defaultSort?: string;
-    scope?: ListScope;
-    extraWhere?: Prisma.blueprintWhereInput;
-  }
-): Promise<BlueprintListResult> {
-  const url = new URL(request.url);
-  const scope: ListScope =
-    options?.scope ??
-    (options?.collection ? "collection" : options?.user_id ? "user" : "home");
-
-  const query = parseListQuery(url.searchParams, scope);
-  const where = listWhere(query, {
-    userId: options?.user_id,
-    collectionId: options?.collection,
-    extraWhere: options?.extraWhere as Record<string, unknown> | undefined,
-  }) as Prisma.blueprintWhereInput;
-
+// 首页列表
+export async function blueprintList(request: Request): Promise<BlueprintListResult> {
+  const query = parseListQuery(new URL(request.url).searchParams, "home");
+  const where = listWhere(query) as Prisma.blueprintWhereInput;
   const visitor = await authenticator.isAuthenticated(request);
 
   return queryBlueprintPage({
