@@ -129,11 +129,32 @@ function hasMajorityUnknownBuildings(
   return total > 0 && unknown * 2 > total;
 }
 
+/**
+ * 旧解析程序读错过的清单：带文字或参数异常的建筑会让后面的数据错位，清单里出现认不出的建筑。
+ * 这种清单和由它算出的堆叠都不能留，整份换成新结果。
+ */
+function wasMisread(
+  storedBuildingsJson: string,
+  parsedBuildings: readonly BackfillParsedBuilding[] | null | undefined
+): boolean {
+  const unknown = (list: unknown) =>
+    Array.isArray(list) && list.some((b) => (b as { name?: unknown } | null)?.name === "unknown");
+  if (!parsedBuildings?.length || unknown(parsedBuildings)) return false;
+  try {
+    return unknown(JSON.parse(storedBuildingsJson || "[]"));
+  } catch {
+    return false;
+  }
+}
+
 function fillMissingRecipeIds(
   storedBuildingsJson: string,
   parsedBuildings: readonly BackfillParsedBuilding[] | null | undefined
 ): string {
   if (!parsedBuildings || parsedBuildings.length === 0) return storedBuildingsJson;
+  if (wasMisread(storedBuildingsJson, parsedBuildings)) {
+    return JSON.stringify(parsedBuildings.map((b) => ({ ...b, recipe_ids: b.recipe_ids ?? [] })));
+  }
   let stored: unknown;
   try {
     stored = JSON.parse(storedBuildingsJson || "[]");
@@ -259,9 +280,31 @@ export function decide(
 
   // 2. 作者已通过新页面保存（edited === true 且产物已带 role，或无产物）
   const storedProducts = row.products ?? [];
+  const storedTags = row.tags_id ?? [];
   const hasAnyRole = storedProducts.some((p) => typeof p.role === "string" && p.role.length > 0);
   if (row.edited === true && (storedProducts.length === 0 || hasAnyRole)) {
-    return { action: "skip", reason: "already_edited", next: null, changed: false };
+    if (!wasMisread(row.buildings, parsed.buildings)) {
+      return { action: "skip", reason: "already_edited", next: null, changed: false };
+    }
+    // 作者选的分类和产物都不动；读错的建筑清单不是作者填的，照样换成新结果
+    const next: BackfillNextState = {
+      purpose: (row.purpose ?? null) as BlueprintPurpose | null,
+      area_width: row.area_width ?? null,
+      area_height: row.area_height ?? null,
+      area_count: row.area_count ?? null,
+      tag: [...(row.tag ?? [])],
+      tags_id: [...storedTags],
+      products: storedProducts.map((p) => ({
+        item_id: p.item_id,
+        role: (p.role ?? "main") as ItemRole,
+        rate: p.rate ?? null,
+        count: p.count,
+      })),
+      buildings: fillMissingRecipeIds(row.buildings, parsed.buildings),
+      stack: fillMissingStack(null, parsed.stack),
+      edited: true,
+    };
+    return { action: "keep_author", reason: "already_edited", next, changed: true };
   }
 
   const detected = detectBlueprint({
@@ -270,7 +313,6 @@ export function decide(
     parsed,
   });
 
-  const storedTags = row.tags_id ?? [];
   const storedTagsSet = new Set<number>(storedTags);
 
   // 旧规则：parsed.products 中 count > 0 的全部物品集合
@@ -292,7 +334,10 @@ export function decide(
 
   const nextTag = computeNextTags(row, detected.traits);
   const nextBuildings = fillMissingRecipeIds(row.buildings, parsed.buildings);
-  const nextStack = fillMissingStack(row.stack, parsed.stack);
+  const nextStack = fillMissingStack(
+    wasMisread(row.buildings, parsed.buildings) ? null : row.stack,
+    parsed.stack
+  );
   const areaWidth = detected.area ? detected.area.width : null;
   const areaHeight = detected.area ? detected.area.height : null;
   const areaCount = detected.area ? detected.area.count : null;

@@ -354,6 +354,67 @@ test("decide：重复执行幂等（replace 第二次 changed=false；keep_autho
   assert.equal(authorSecond.changed, false);
 });
 
+test("decide：旧程序读错的建筑清单整份换成新结果，再跑一次不变", () => {
+  const row = makeRow({
+    title: "带文字的蓝图",
+    tags_id: [],
+    tag: [],
+    buildings: JSON.stringify([
+      { item_id: 2205, name: "太阳能板", icon_path: "a", count: 1, recipe_ids: [] },
+      { item_id: -6722, name: "unknown", icon_path: "unknown", count: 99, recipe_ids: [453] },
+    ]),
+    stack: JSON.stringify({ per_item: { 0: 99 } }),
+    products: [],
+  });
+  const entry = makeParsedEntry({
+    parsed: {
+      buildings: [{ item_id: 2205, name: "太阳能板", icon_path: "a", count: 100 }],
+      products: [],
+      items: [],
+      area: { width: 15, height: 15, count: 1 },
+    },
+  });
+  const first = decide(row, entry);
+  assert.deepEqual(JSON.parse(first.next!.buildings), [
+    { item_id: 2205, name: "太阳能板", icon_path: "a", count: 100, recipe_ids: [] },
+  ]);
+  assert.equal(first.next!.stack, null);
+  assert.equal(decide({ ...row, ...first.next! }, entry).changed, false);
+});
+
+test("decide：作者改过的蓝图只换读错的建筑清单，分类和产物保持原样", () => {
+  const row = makeRow({
+    edited: true,
+    purpose: "mall",
+    tag: ["heihe"],
+    tags_id: [1101],
+    area_width: 9,
+    area_height: 9,
+    area_count: 1,
+    products: [{ item_id: 1101, role: "main", rate: 77, count: 77 }],
+    buildings: JSON.stringify([{ item_id: 0, name: "unknown", icon_path: "unknown", count: 99 }]),
+    stack: JSON.stringify({ per_item: { 0: 99 } }),
+  });
+  const entry = makeParsedEntry();
+  const first = decide(row, entry);
+  assert.equal(first.action, "keep_author");
+  assert.equal(first.changed, true);
+  const { buildings, stack: _stack, ...rest } = first.next!;
+  assert.ok(!buildings.includes("unknown"));
+  assert.equal(JSON.parse(buildings).length, entry.parsed!.buildings!.length);
+  assert.deepEqual(rest, {
+    purpose: "mall",
+    area_width: 9,
+    area_height: 9,
+    area_count: 1,
+    tag: ["heihe"],
+    tags_id: [1101],
+    products: [{ item_id: 1101, role: "main", rate: 77, count: 77 }],
+    edited: true,
+  });
+  assert.equal(decide({ ...row, ...first.next! }, entry).action, "skip");
+});
+
 test("decide：已有 recipe_ids 和 stack 不覆盖；无产物蓝图重复执行幂等", () => {
   const existingBuildings = JSON.stringify([
     { item_id: 2205, name: "太阳能板", count: 100, recipe_ids: [99] },
