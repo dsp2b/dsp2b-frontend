@@ -1,7 +1,3 @@
-import "dayjs/locale/en.js";
-import "dayjs/locale/zh-cn.js";
-import "dayjs/locale/zh-tw.js";
-
 export default {
   // This is the list of languages your application supports
   supportedLngs: ["en", "zh-CN"],

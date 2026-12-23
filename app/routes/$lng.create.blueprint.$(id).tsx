@@ -1,974 +1,978 @@
-import { ActionFunction, LoaderFunction, MetaFunction } from "react-router";
-import { useFetcher, useLoaderData } from "react-router";
-import { useEffect, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useReducer,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
 import { useTranslation } from "react-i18next";
-import { PicCard } from "~/components/PicCard";
-import RecipePanel from "~/components/RecipePanel";
 import {
-  Building,
-  ParseBlueprintResponse,
-  Product,
-  RecipePanelItem,
-  blueprintBuildings,
-  blueprintPicList,
-  blueprintProducts,
-  BlueprintSvc,
-  blueprintTags,
-  normalizeBuildings,
-  parseBlueprint,
-  Icons,
-  iconMap,
-  ParseBlueprint,
-} from "~/services/blueprint.server";
-import { useRequest } from "~/utils/api";
-import {
-  CodeError,
-  errBadRequest,
-  errInternalServer,
-  errNotFound,
-} from "~/utils/errcode";
-import { authenticator } from "~/services/auth.server";
-import { collectionTree } from "~/services/collection.server";
-import {
-  type CollectionTree,
-  buildSelectTree,
-  expandedTreeKey,
-} from "~/utils/collection-tree";
-import { ErrBuleprint, ErrUser } from "~/code/user";
-import prisma from "~/db.server";
-import {
-  Avatar,
-  Badge,
-  Button,
-  Card,
-  Checkbox,
-  Divider,
-  Form,
-  Input,
-  InputNumber,
-  Modal,
-  Popover,
-  Select,
-  Tag,
-  TreeSelect,
-  Typography,
-  Upload,
-  UploadFile,
-  message,
-  theme,
-} from "antd";
-import { DeleteOutlined, PlusOutlined } from "@ant-design/icons";
-import {
-  DndContext,
-  DragEndEvent,
-  PointerSensor,
-  useSensor,
-} from "@dnd-kit/core";
-import {
-  SortableContext,
-  arrayMove,
-  verticalListSortingStrategy,
-} from "@dnd-kit/sortable";
-import { blueprint } from "@prisma/client";
-import { BlueprintItem } from "~/components/BlueprintList";
-import { upload } from "~/utils/utils.client";
-import {
-  detectSystemTags,
-  SYSTEM_TAG_KEYS,
-  SYSTEM_TAGS,
-  isValidUserTagName,
-  type TagDef,
-} from "~/utils/blueprint-tag";
-import type { StackInfo } from "~/utils/blueprint-xianshu";
-import { tagPreset } from "~/components/TagPicker";
-import { TagIcon } from "~/components/TagPicker/icons";
-import {
-  ensureSystemTagRows,
-  recountTagUsage,
-  resolveTagDefs,
-  findUserTag,
-} from "~/services/tag.server";
-import i18next from "~/i18next.server";
-import { getLocale, useLocale } from "~/utils/i18n";
-import { json } from "~/utils/httputils";
-import { notifyCollectionUpdate } from "~/utils/utils.server";
+  useBlocker,
+  useFetcher,
+  useLoaderData,
+  useNavigate,
+  type ActionFunction,
+  type LinksFunction,
+  type LoaderFunction,
+  type MetaFunction,
+} from "react-router";
+import { RotateCcwIcon } from "lucide-react";
+import { cn } from "cn";
 
-export const loader: LoaderFunction = async ({ request, params }) => {
-  const uLocale = "/" + getLocale(request);
-  const user = await authenticator.isAuthenticated(request, {
-    failureRedirect: uLocale + "/",
-  });
-  const id = params["id"];
-  let blueprint: BlueprintItem | null = null;
-  if (id) {
-    blueprint = (await prisma.blueprint.findUnique({
-      where: {
-        id: id,
-      },
-    })) as BlueprintItem;
-    if (!blueprint || user.id != blueprint.user_id) {
-      throw await errNotFound(request, ErrBuleprint.NotFound);
-    }
-    const svc = new BlueprintSvc(blueprint);
-    blueprint.tags = blueprintTags(blueprint.tags_id);
-    blueprint.tag_defs = await resolveTagDefs(blueprint.tag ?? []);
-    blueprint.src_pic_list = blueprint.pic_list;
-    blueprint.pic_list = blueprintPicList(blueprint.pic_list);
-    (blueprint as { buildings: unknown }).buildings = blueprintBuildings(
-      blueprint.buildings
-    );
-    blueprint.products = await blueprintProducts(blueprint);
-    blueprint.collections = await svc.getColletcion(user.id);
-  }
-  const t = await i18next.getFixedT(request);
-  return json({
-    tree: await collectionTree(user),
-    blueprint,
-    i18n: {
-      title: blueprint
-        ? t("update_blueprint") + " - " + blueprint.title
-        : t("create_blueprint"),
-    },
+import { ErrBuleprint, ErrUser } from "~/code/user";
+import { TraitIcon } from "~/components/BlueprintCard/TraitIcon";
+import { CollectionPicker } from "~/components/CollectionPicker/CollectionPicker";
+import { notify } from "~/components/layout/notify";
+import { markdownViewLinks } from "~/components/MarkdownView";
+import { CodeSection } from "~/components/publish/CodeSection";
+import { CoverSection } from "~/components/publish/CoverSection";
+import { DescriptionSection } from "~/components/publish/DescriptionSection";
+import { ItemsSection } from "~/components/publish/ItemsSection";
+import { PublishPreview } from "~/components/publish/PublishPreview";
+import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "~/components/ui/alert-dialog";
+import { Button } from "~/components/ui/button";
+import { Checkbox } from "~/components/ui/checkbox";
+import {
+  Field,
+  FieldError,
+  FieldLabel,
+} from "~/components/ui/field";
+import { Input } from "~/components/ui/input";
+import prisma from "~/db.server";
+import i18next from "~/i18next.server";
+import { authenticator } from "~/services/auth.server";
+import {
+  saveBlueprint,
+  type SaveBlueprintResult,
+} from "~/services/blueprint-save.server";
+import type { BlueprintHeader, Building } from "~/services/blueprint.server";
+import { collectionTree } from "~/services/collection.server";
+import type { BlueprintField } from "~/utils/blueprint-input";
+import type { BlueprintPurpose } from "~/utils/blueprint-purpose";
+import { SYSTEM_TAG_KEYS } from "~/utils/blueprint-tag";
+import type { CollectionTree } from "~/utils/collection-tree";
+import {
+  coverSources,
+  type CoverBuilding,
+  type CoverIcons,
+} from "~/utils/cover";
+import { defaultStorageRoot } from "~/utils/cover-queue";
+import { checkSameOrigin } from "~/utils/csrf.server";
+import type { DetectedBlueprint, ItemRole } from "~/utils/detect";
+import { errBadRequest, errInternalServer, errNotFound } from "~/utils/errcode";
+import { json } from "~/utils/httputils";
+import { getLocale, useLocale } from "~/utils/i18n";
+import { itemIconPath } from "~/utils/item-name";
+import { VALID_PURPOSES } from "~/utils/list-query";
+import { buildPageMeta, robotsNoIndex } from "~/utils/seo";
+import {
+  buildSavePayload,
+  createInitialPublishState,
+  hasUnsavedChanges,
+  isChanged,
+  publishReducer,
+  type PublishItem,
+  type StoredBlueprint,
+} from "~/utils/publish-state";
+import { buildLoginUrl } from "~/utils/return-to";
+import { layoutUrl } from "~/utils/storage.server";
+import { pictureUrl } from "~/utils/upload-rules";
+
+const OBJECT_ID_RE = /^[0-9a-fA-F]{24}$/;
+const PARSE_DEBOUNCE_MS = 350;
+
+const FIELD_FOCUS_ORDER: ReadonlyArray<readonly [BlueprintField, string]> = [
+  ["code", "blueprint-code"],
+  ["title", "blueprint-title"],
+  ["purpose", "publish-purpose"],
+  ["traits", "publish-traits"],
+  ["items", "publish-items"],
+  ["pics", "publish-cover"],
+  ["noLayout", "publish-cover"],
+  ["description", "blueprint-description"],
+  ["collections", "publish-collections"],
+];
+
+export const handle = {
+  i18n: [
+    "common",
+    "publish",
+    "list",
+    "filter",
+    "upload",
+    "collection_edit",
+    "ui",
+  ],
+};
+
+export const links: LinksFunction = () => [...markdownViewLinks()];
+
+export const meta: MetaFunction = ({ loaderData: rawData }) => {
+  const loaderData = rawData as { i18n?: { title?: string } } | undefined;
+  return buildPageMeta({
+    title: (loaderData?.i18n?.title || "") + " - DSP2B",
+    robots: robotsNoIndex(),
+    noindexOnly: true,
   });
 };
 
-export const meta: MetaFunction = ({ loaderData: rawData }) => {
-  const loaderData = rawData as any;
-  return [
-    {
-      title: (loaderData?.i18n?.title || "") + " - DSP2B",
+function parseJsonSafe<T>(raw: string | null | undefined, fallback: T): T {
+  if (!raw) return fallback;
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+export const loader: LoaderFunction = async ({ request, params }) => {
+  const lng = getLocale(request);
+  const url = new URL(request.url);
+  const returnTo = `${url.pathname}${url.search}`;
+  const user = await authenticator.isAuthenticated(request, {
+    failureRedirect: buildLoginUrl(lng, returnTo),
+  });
+
+  const id = params["id"];
+  let stored: StoredBlueprint | null = null;
+
+  if (id) {
+    if (!OBJECT_ID_RE.test(id)) {
+      throw await errNotFound(request, ErrBuleprint.NotFound);
+    }
+    const bp = await prisma.blueprint.findUnique({
+      where: { id },
+      include: { blueprint_product: true },
+    });
+    if (!bp || bp.status !== 1 || bp.user_id !== user.id) {
+      throw await errNotFound(request, ErrBuleprint.NotFound);
+    }
+
+    const [colRows, bpLayoutUrl] = await Promise.all([
+      prisma.blueprint_collection.findMany({
+        where: {
+          blueprint_id: bp.id,
+          collection: { user_id: user.id },
+        },
+        select: { collection_id: true },
+      }),
+      layoutUrl(bp.id, defaultStorageRoot()),
+    ]);
+
+    const items: PublishItem[] = bp.blueprint_product.map((p, idx) => {
+      const role = (p.role as ItemRole | null) ?? null;
+      if (!role) {
+        return {
+          key: `legacy:${p.item_id}:${idx}`,
+          item_id: p.item_id,
+          role: null,
+          rate: p.rate !== null && p.rate !== undefined ? Math.abs(p.rate) : Math.abs(p.count),
+          legacyCount: p.count,
+        };
+      }
+      return {
+        key: `stored:${p.item_id}:${role}:${idx}`,
+        item_id: p.item_id,
+        role,
+        rate: p.rate !== null && p.rate !== undefined ? Math.abs(p.rate) : null,
+      };
+    });
+
+    const systemTagSet = new Set(SYSTEM_TAG_KEYS);
+    const area =
+      bp.area_width !== null &&
+      bp.area_height !== null &&
+      bp.area_count !== null
+        ? {
+            width: bp.area_width,
+            height: bp.area_height,
+            count: bp.area_count,
+          }
+        : null;
+
+    stored = {
+      id: bp.id,
+      code: bp.blueprint,
+      title: bp.title,
+      description: bp.description ?? "",
+      purpose: (bp.purpose as BlueprintPurpose | null) ?? null,
+      traits: (bp.tag ?? []).filter((k) => systemTagSet.has(k)),
+      items,
+      pics: bp.pic_list ?? [],
+      noLayout: bp.no_layout === true,
+      layoutUrl: bpLayoutUrl,
+      collections: Array.from(new Set(colRows.map((c) => c.collection_id))),
+      original: bp.original === 1,
+      buildings: parseJsonSafe<CoverBuilding[]>(bp.buildings, []),
+      icons: parseJsonSafe<CoverIcons | null>(bp.icons, null),
+      area,
+      updatetime: bp.updatetime.toISOString(),
+    };
+  }
+
+  const [tree, t] = await Promise.all([
+    collectionTree(user),
+    i18next.getFixedT(request, "publish"),
+  ]);
+
+  return json({
+    tree,
+    stored,
+    user: {
+      id: user.id,
+      username: user.username,
+      avatar: user.avatar ?? null,
     },
-  ];
+    i18n: {
+      title: stored ? `${t("edit_title")} - ${stored.title}` : t("create_title"),
+    },
+  });
 };
 
 export const action: ActionFunction = async ({ request, params }) => {
-  const uLocale = "/" + getLocale(request);
-  try {
-    if (request.method === "POST") {
-      const user = await authenticator.isAuthenticated(request, {
-        failureRedirect: uLocale + "/login",
-      });
-      if (!user) {
-        return errBadRequest(request, ErrUser.UserNotLogin);
-      }
-      const id = params["id"];
-      let oldBlueprint: blueprint | null = null;
-      if (id) {
-        oldBlueprint = await prisma.blueprint.findUnique({
-          where: {
-            id: id,
-          },
-        });
-        if (!oldBlueprint || user.id != oldBlueprint.user_id) {
-          return errNotFound(request, ErrBuleprint.NotFound);
-        }
-      }
-      const data = (await request.json()) as {
-        title: string;
-        description: string;
-        blueprint: string;
-        pic_list?: string[];
-        original?: boolean;
-        tags?: Array<{ item_id: number }>;
-        // 用户自建文字标签（名字数组），服务端按名字找/建 tag_def
-        user_tags?: string[];
-        products?: Product[];
-        collections?: string[];
-      };
-      // 校验蓝图集
-      if (data.collections) {
-        const collections = await prisma.collection.findMany({
-          where: {
-            user_id: user.id,
-            id: {
-              in: data.collections,
-            },
-          },
-        });
-        if (collections.length != data.collections.length) {
-          return errBadRequest(request, ErrBuleprint.CollectionInvalid);
-        }
-      }
-      const resp = await parseBlueprint(data.blueprint);
-      if (resp.status != 200) {
-        return errBadRequest(request, ErrBuleprint.BlueprintInvalid);
-      }
-      const respData = (await resp.json()) as ParseBlueprintResponse;
-      if (data.title.length > 40 || data.title.length < 1) {
-        return errBadRequest(request, ErrBuleprint.TitleInvalid);
-      }
-      if (data.description.length > 1024 * 1024 * 100) {
-        return errBadRequest(request, ErrBuleprint.DescriptionInvalid);
-      }
-      if (data.pic_list && data.pic_list.length > 10) {
-        return errBadRequest(request, ErrBuleprint.PicListInvalid);
-      }
-      let icons: Icons | null;
-      // 文字标签 = 系统标签（从标题、描述和建筑构成推断，服务端说了算，不接受前端覆盖）
-      //          + 用户标签（前端传名字，服务端按名字找/建，去重、限数量）
-      const stackJson = respData.data.stack
-        ? JSON.stringify(respData.data.stack)
-        : null;
-      const systemTags = detectSystemTags({
-        title: data.title,
-        description: data.description,
-        buildings: respData.data.buildings,
-        stack: respData.data.stack,
-      });
-      const userTagNames = Array.from(
-        new Set((data.user_tags || []).map((s) => (s || "").trim()).filter(Boolean))
-      );
-      if (userTagNames.length > 10) {
-        return errBadRequest(request, ErrBuleprint.UserTagTooMany);
-      }
-      await ensureSystemTagRows();
-      const userTagKeys: string[] = [];
-      for (const name of userTagNames) {
-        if (!isValidUserTagName(name)) {
-          return errBadRequest(request, ErrBuleprint.UserTagInvalid);
-        }
-        // 只认已有的标签，不新建（发布页已去掉创建入口，这里挡住直接调接口）。
-        // 老数据上已有的用户标签编辑时会原样传回来，照样能找到。
-        const key = await findUserTag(name);
-        if (!key) {
-          return errBadRequest(request, ErrBuleprint.UserTagInvalid);
-        }
-        userTagKeys.push(key);
-      }
-      const tag = Array.from(new Set([...systemTags, ...userTagKeys]));
-      if (respData.data.blueprint.Layout) {
-        icons = {
-          Layout: respData.data.blueprint.Layout,
-          Icon0: iconMap.get(respData.data.blueprint.Icon0),
-          Icon1: iconMap.get(respData.data.blueprint.Icon1),
-          Icon2: iconMap.get(respData.data.blueprint.Icon2),
-          Icon3: iconMap.get(respData.data.blueprint.Icon3),
-          Icon4: iconMap.get(respData.data.blueprint.Icon4),
-          Icon5: iconMap.get(respData.data.blueprint.Icon5),
-        };
-        if (
-          !icons.Icon0 &&
-          !icons.Icon1 &&
-          !icons.Icon2 &&
-          !icons.Icon3 &&
-          !icons.Icon4 &&
-          !icons.Icon5
-        ) {
-          icons = null;
-        }
-      }
-      return prisma
-        .$transaction(
-          async (tx) => {
-            const tags: Array<number> = [];
-            data.tags &&
-              data.tags.forEach((val) => {
-                tags.push(val.item_id);
-              });
-            let blueprint: blueprint;
-            if (!oldBlueprint) {
-              blueprint = await tx.blueprint.create({
-                data: {
-                  title: data.title,
-                  description: data.description,
-                  blueprint: data.blueprint,
-                  tags_id: tags,
-                  tag,
-                  pic_list: data.pic_list || [],
-                  original: data.original ? 1 : 2,
-                  user_id: user.id,
-                  game_version: respData.data.blueprint.GameVersion,
-                  buildings: JSON.stringify(
-                    normalizeBuildings(respData.data.buildings)
-                  ),
-                  stack: stackJson,
-                  icons: icons ? JSON.stringify(icons) : null,
-                },
-              });
-            } else {
-              // 清理老数据
-              await tx.blueprint_collection.deleteMany({
-                where: {
-                  collection: {
-                    user_id: user.id,
-                  },
-                  blueprint_id: oldBlueprint.id,
-                },
-              });
-              await tx.blueprint_product.deleteMany({
-                where: {
-                  blueprint_id: oldBlueprint.id,
-                },
-              });
-              blueprint = await tx.blueprint.update({
-                where: {
-                  id: oldBlueprint.id,
-                },
-                data: {
-                  title: data.title,
-                  description: data.description,
-                  blueprint: data.blueprint,
-                  tags_id: tags,
-                  tag,
-                  pic_list: data.pic_list,
-                  original: data.original ? 1 : 2,
-                  user_id: user.id,
-                  game_version: respData.data.blueprint.GameVersion,
-                  buildings: JSON.stringify(
-                    normalizeBuildings(respData.data.buildings)
-                  ),
-                  stack: stackJson,
-                  updatetime: new Date(),
-                  icons: icons ? JSON.stringify(icons) : null,
-                },
-              });
-            }
-            if (data.products) {
-              await Promise.all(
-                data.products.map((val) => {
-                  return tx.blueprint_product
-                    .create({
-                      data: {
-                        blueprint_id: blueprint.id,
-                        item_id: val.item_id,
-                        count: val.count,
-                      },
-                    })
-                    .then((p) => p.id);
-                })
-              );
-            }
-            // 关联蓝图集
-            data.collections &&
-              data.collections.length &&
-              (await tx.blueprint_collection.createMany({
-                data: data.collections.map((val) => {
-                  // 通知更新
-                  notifyCollectionUpdate(val, blueprint.id);
-                  return {
-                    blueprint_id: blueprint.id,
-                    collection_id: val,
-                  };
-                }),
-              }));
-
-            return blueprint;
-          },
-          { timeout: 60 * 1000 }
-        )
-        .then(async (resp) => {
-          // 热度计数在事务外重算（涉及 tag_def，不必和蓝图写入绑成一个事务）：
-          // 旧标签和新标签都要算，否则改掉标签后旧标签的计数不降
-          const oldTags = oldBlueprint?.tag ?? [];
-          await recountTagUsage([...oldTags, ...tag]);
-          return { id: resp.id };
-        });
-    }
+  const csrfError = checkSameOrigin(request);
+  if (csrfError) {
+    return csrfError;
+  }
+  if (request.method !== "POST") {
     return errBadRequest(request, -1);
+  }
+  const user = await authenticator.isAuthenticated(request);
+  if (!user) {
+    return errBadRequest(request, ErrUser.UserNotLogin);
+  }
+  let input: unknown;
+  try {
+    input = await request.json();
+  } catch {
+    return errBadRequest(request, -1);
+  }
+  try {
+    const result = await saveBlueprint({
+      request,
+      user: { id: user.id },
+      id: params["id"] ?? null,
+      input,
+    });
+    return json(result, { status: result.ok ? 200 : result.status });
   } catch (e) {
     console.error(e);
     return errInternalServer(request, -2);
   }
 };
 
-export default function CreateBlueprint() {
-  const { tree, blueprint } = useLoaderData<{
-    tree: CollectionTree[];
-    blueprint?: BlueprintItem;
-  }>();
-  const fetcher = useFetcher<CodeError>({ key: "create" });
-  const parse = useRequest<ParseBlueprint>("/web-api/blueprint");
-  const [formRef] = Form.useForm();
-  const { t } = useTranslation();
-  const [buildings, setBuildings] = useState<Building[]>(
-    blueprint?.buildings || []
-  );
-  const [products, setProducts] = useState<Product[]>(
-    blueprint?.products || []
-  );
-  const [visiblePanel, setVisiblePanel] = useState(false);
-  const [visibleTagPanel, setVisibleTagPanel] = useState(false);
-  // 标签预览区的边框/灰字跟 antd 明暗 token 走
-  const { token } = theme.useToken();
-  //@ts-ignore
-  const [tags, setTags] = useState<RecipePanelItem[]>(blueprint?.tags || []);
-  // 发布页的标签预览：解析蓝图后在前端跑一遍识别（和服务端同一套 detectSystemTags），
-  // 把命中的系统标签亮出来给作者看。系统标签只由识别决定，作者不能选、也不能自建标签。
-  const [previewTags, setPreviewTags] = useState<TagDef[]>([]);
-  // 解析接口返回、识别要用的那部分（buildings + stack）
-  const [parsed, setParsed] = useState<{
-    buildings: Pick<Building, "item_id" | "count" | "recipe_ids">[];
-    stack: StackInfo | null | undefined;
-  } | null>(null);
-  // 标题/描述改了要重算（仙术关键词看标题）；蓝图文本改了走 parse 成功回调
-  const recomputeTags = (v: Record<string, unknown>) => {
-    if (!parsed) return;
-    const keys = detectSystemTags({
-      title: String(v.title ?? ""),
-      description: v.description as string | undefined,
-      buildings: parsed.buildings,
-      stack: parsed.stack,
-    });
-    setPreviewTags(keys.map((k) => SYSTEM_TAGS[k]));
+function headerToCoverIcons(
+  header?: Partial<BlueprintHeader> | null
+): CoverIcons | null {
+  if (!header || !header.Layout) return null;
+  const toInfo = (id?: number) => {
+    if (!id) return undefined;
+    const iconPath = itemIconPath(id);
+    return iconPath ? { ItemID: id, IconPath: iconPath } : undefined;
   };
-  // 老数据上已有的用户标签（发布页不再提供自建入口，但编辑时要把已有的原样传回，
-  // 否则服务端合并 tag 时会把它们删掉）。系统标签由识别决定，不从这里传。
-  const [userTags] = useState<TagDef[]>(
-    (blueprint?.tag_defs || []).filter((d: TagDef) => d.kind !== "system")
+  const icons: CoverIcons = {
+    Layout: header.Layout,
+    Icon0: toInfo(header.Icon0),
+    Icon1: toInfo(header.Icon1),
+    Icon2: toInfo(header.Icon2),
+    Icon3: toInfo(header.Icon3),
+    Icon4: toInfo(header.Icon4),
+    Icon5: toInfo(header.Icon5),
+  };
+  if (
+    !icons.Icon0 &&
+    !icons.Icon1 &&
+    !icons.Icon2 &&
+    !icons.Icon3 &&
+    !icons.Icon4 &&
+    !icons.Icon5
+  ) {
+    return null;
+  }
+  return icons;
+}
+
+type ParseApiResponse = {
+  code?: number;
+  msg?: string;
+  data?: {
+    blueprint?: Partial<BlueprintHeader>;
+    buildings?: Building[];
+    detected?: DetectedBlueprint;
+    code_hash?: string;
+  };
+};
+
+type LoaderPayload = {
+  tree: CollectionTree[];
+  stored: StoredBlueprint | null;
+  user: { id: string; username: string; avatar: string | null };
+};
+
+export default function CreateBlueprintPage() {
+  const { tree, stored, user } = useLoaderData<LoaderPayload>();
+  // 在发布与编辑不同蓝图之间切换时重建表单状态，避免残留上一张蓝图的数据
+  return (
+    <CreateBlueprintForm
+      key={stored?.id ?? "new"}
+      initialTree={tree}
+      stored={stored}
+      user={user}
+    />
   );
-  const sensor = useSensor(PointerSensor, {
-    activationConstraint: { distance: 10 },
-  });
-  const uLocale = "/" + useLocale();
-  const request = useRequest("/web-api/blueprint/:id");
+}
+
+function CreateBlueprintForm({
+  initialTree,
+  stored,
+  user,
+}: {
+  initialTree: CollectionTree[];
+  stored: StoredBlueprint | null;
+  user: { id: string; username: string; avatar: string | null };
+}) {
+  const { t } = useTranslation("publish");
+  const locale = useLocale();
+  const navigate = useNavigate();
+
+  const [state, dispatch] = useReducer(
+    publishReducer,
+    stored,
+    createInitialPublishState
+  );
+  const saveFetcher = useFetcher<
+    SaveBlueprintResult | { code?: number; msg?: string }
+  >({ key: "save-blueprint" });
+  const [uploadBusy, setUploadBusy] = useState(false);
+
+  const parseSeqRef = useRef(0);
+  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+  const titleRef = useRef(state.title);
+  const descRef = useRef(state.description);
+  const savedRef = useRef(false);
+  const handledSaveRef = useRef<
+    SaveBlueprintResult | { code?: number; msg?: string } | undefined
+  >(undefined);
 
   useEffect(() => {
-    if (fetcher.state == "idle" && fetcher.data) {
-      if (fetcher.data.code) {
-        message.warning(fetcher.data.msg);
-      } else {
-        message.success(
-          t(blueprint ? "blueprint_update_success" : "blueprint_create_success")
-        );
-        window.location.href = uLocale + "/blueprint/" + fetcher.data.id;
-      }
-    }
-  }, [fetcher]);
+    titleRef.current = state.title;
+    descRef.current = state.description;
+  }, [state.title, state.description]);
 
-  const [picList, setPicList] = useState<UploadFile[]>(
-    blueprint
-      ? blueprint.pic_list?.map((val, index) => {
-          return {
-            response: { url: blueprint.src_pic_list![index] },
-            uid: index.toString(),
-            name: val,
-            url: val,
-            status: "done",
-          };
-        })
-      : []
+  // 卸载时取消防抖和进行中的解析请求
+  useEffect(() => {
+    return () => {
+      if (debounceRef.current) clearTimeout(debounceRef.current);
+      abortRef.current?.abort();
+    };
+  }, []);
+
+  const dirty = hasUnsavedChanges(state);
+
+  // 浏览器刷新或关闭标签页时提示未保存内容
+  useEffect(() => {
+    if (!dirty) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [dirty]);
+
+  // 站内路由跳转前拦截未保存改动
+  const blocker = useBlocker(
+    ({ currentLocation, nextLocation }) =>
+      !savedRef.current &&
+      dirty &&
+      currentLocation.pathname !== nextLocation.pathname
   );
 
-  const onDragEnd = ({ active, over }: DragEndEvent) => {
-    if (active.id !== over?.id) {
-      setPicList((prev) => {
-        const activeIndex = prev.findIndex((i) => i.uid === active.id);
-        const overIndex = prev.findIndex((i) => i.uid === over?.id);
-        return arrayMove(prev, activeIndex, overIndex);
-      });
+  const runParse = useCallback(
+    async (codeToParse: string, seq: number) => {
+      abortRef.current?.abort();
+      const controller = new AbortController();
+      abortRef.current = controller;
+      dispatch({ type: "parseStarted", seq });
+
+      try {
+        const resp = await fetch("/web-api/blueprint?action=parse", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            blueprint: codeToParse,
+            title: titleRef.current || undefined,
+            description: descRef.current || undefined,
+          }),
+          signal: controller.signal,
+        });
+
+        if (controller.signal.aborted || seq !== parseSeqRef.current) {
+          return;
+        }
+
+        if (resp.status >= 500) {
+          dispatch({
+            type: "parseFailed",
+            seq,
+            error: t("code_service_unavailable"),
+          });
+          return;
+        }
+
+        const body = (await resp.json().catch(() => null)) as ParseApiResponse | null;
+        if (!resp.ok || !body || body.code !== 0 || !body.data?.detected) {
+          dispatch({
+            type: "parseFailed",
+            seq,
+            error: body?.msg || t("code_parse_failed"),
+          });
+          return;
+        }
+
+        const header = body.data.blueprint;
+        const buildings: CoverBuilding[] = Array.isArray(body.data.buildings)
+          ? body.data.buildings.map((b) => ({
+              item_id: b.item_id,
+              count: b.count,
+              icon_path: b.icon_path,
+            }))
+          : [];
+
+        dispatch({
+          type: "parsed",
+          seq,
+          detected: body.data.detected,
+          codeHash: body.data.code_hash ?? "",
+          meta: {
+            shortDesc: header?.ShortDesc ?? "",
+            desc: header?.Desc ?? "",
+            buildings,
+            icons: headerToCoverIcons(header),
+          },
+        });
+      } catch (err) {
+        if (controller.signal.aborted || seq !== parseSeqRef.current) {
+          return;
+        }
+        console.error(err);
+        dispatch({
+          type: "parseFailed",
+          seq,
+          error: t("code_service_unavailable"),
+        });
+      }
+    },
+    [t]
+  );
+
+  const handleCodeChange = useCallback(
+    (nextCode: string) => {
+      if (debounceRef.current) {
+        clearTimeout(debounceRef.current);
+        debounceRef.current = null;
+      }
+      abortRef.current?.abort();
+      parseSeqRef.current += 1;
+      const seq = parseSeqRef.current;
+
+      dispatch({ type: "paste", code: nextCode });
+
+      // 换回已保存的原代码或清空时不需要再调解析接口
+      if (stored && nextCode === stored.code) {
+        return;
+      }
+      if (nextCode.trim().length === 0) {
+        return;
+      }
+
+      debounceRef.current = setTimeout(() => {
+        void runParse(nextCode, seq);
+      }, PARSE_DEBOUNCE_MS);
+    },
+    [runParse, stored]
+  );
+
+  const focusFirstError = useCallback(
+    (fieldErrors: Partial<Record<BlueprintField, string>>) => {
+      for (const [field, elementId] of FIELD_FOCUS_ORDER) {
+        if (fieldErrors[field]) {
+          requestAnimationFrame(() => {
+            const el = document.getElementById(elementId);
+            el?.focus();
+            el?.scrollIntoView({ block: "center", behavior: "smooth" });
+          });
+          return;
+        }
+      }
+    },
+    []
+  );
+
+  const saving = state.saving || saveFetcher.state !== "idle";
+  const canSubmit = state.phase === "ready" && !saving && !uploadBusy;
+
+  useEffect(() => {
+    const body = saveFetcher.data;
+    if (
+      saveFetcher.state !== "idle" ||
+      !body ||
+      handledSaveRef.current === body
+    ) {
+      return;
     }
+    handledSaveRef.current = body;
+
+    if ("ok" in body && body.ok) {
+      savedRef.current = true;
+      dispatch({ type: "saved" });
+      const detailUrl = `/${locale}/blueprint/${body.id}`;
+      navigate(detailUrl);
+      notify.success(t(state.isEdit ? "updated_toast" : "published_toast"));
+      return;
+    }
+
+    if ("fieldErrors" in body) {
+      const fieldErrors = body.fieldErrors ?? {};
+      const formError =
+        fieldErrors._form ??
+        (Object.keys(fieldErrors).length === 0 ? body.msg : null);
+      dispatch({ type: "saveFailed", fieldErrors, formError });
+      focusFirstError(fieldErrors);
+      return;
+    }
+
+    const fallbackMsg =
+      "msg" in body && body.msg ? body.msg : t("save_failed");
+    dispatch({ type: "saveFailed", formError: fallbackMsg });
+  }, [
+    saveFetcher.state,
+    saveFetcher.data,
+    locale,
+    navigate,
+    t,
+    state.isEdit,
+    focusFirstError,
+  ]);
+
+  const handleSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    if (!canSubmit) return;
+
+    const trimmedTitle = state.title.trim();
+    if (trimmedTitle.length < 1 || Array.from(trimmedTitle).length > 40) {
+      const fieldErrors: Partial<Record<BlueprintField, string>> = {
+        title: t("title_required"),
+      };
+      dispatch({ type: "saveFailed", fieldErrors });
+      focusFirstError(fieldErrors);
+      return;
+    }
+
+    dispatch({ type: "saveStarted" });
+    saveFetcher.submit(JSON.stringify(buildSavePayload(state)), {
+      method: "POST",
+      encType: "application/json",
+    });
   };
 
+  const previewCoverSources = useMemo(
+    () =>
+      coverSources({
+        pics: state.pics.map((k) => pictureUrl(k)),
+        layoutUrl: state.layoutUrl,
+        noLayout: state.noLayout,
+        icons: state.icons,
+        buildings: state.buildings,
+      }),
+    [state.pics, state.layoutUrl, state.noLayout, state.icons, state.buildings]
+  );
+
+  const showRestore = isChanged(state.detected, state);
+  const showRest = state.phase === "ready";
+  const codeMatchesStored = Boolean(stored && state.code === stored.code);
+
+  const saveHint = !showRest
+    ? state.phase === "parsing"
+      ? t("code_recognising")
+      : t("paste_first_hint")
+    : uploadBusy
+      ? t("uploading_hint")
+      : null;
+
   return (
-    <Card title={t("create_blueprint")} size="small">
-      <Form
-        layout="vertical"
-        form={formRef}
-        initialValues={
-          blueprint
-            ? {
-                blueprint: blueprint.blueprint,
-                title: blueprint.title,
-                description: blueprint.description,
-                collections: blueprint.collections?.map((val) => val.id),
-                original: blueprint.original == 1,
-            }
-          : undefined
-        }
-        onValuesChange={(_, all) => recomputeTags(all)}
-      >
-        <Form.Item
-          name="blueprint"
-          label={t("blueprint_data")}
-          extra={
-            <div className="flex flex-row justify-end py-2">
-              <Button
-                type="primary"
-                size="small"
-                onClick={() => {
-                  formRef.setFieldValue("blueprint", "");
-                  setTags([]);
-                  formRef.setFieldValue("title", "");
-                  setProducts([]);
-                  setBuildings([]);
-                  parse.setData(null);
-                }}
-              >
-                {t("reset")}
-              </Button>
-            </div>
-          }
-        >
-          <Input.TextArea
-            rows={4}
-            onBlur={() => {
-              // 解析蓝图数据
-              const blueprint = formRef.getFieldValue("blueprint");
-              if (blueprint) {
-                parse
-                  .submit({
-                    method: "POST",
-                    search: "action=parse",
-                    body: {
-                      blueprint: blueprint,
-                    },
-                  })
-                  .success((data) => {
-                    parse.setData(data);
-                    const title = formRef.getFieldValue("title");
-                    if (!title) {
-                      formRef.setFieldValue("title", data.blueprint.ShortDesc);
-                    }
-                    const description = formRef.getFieldValue("description");
-                    if (!description) {
-                      formRef.setFieldValue("description", data.blueprint.Desc);
-                    }
-                    // 存下识别要用的输入，标题/描述一改就能重算（标题可能刚从 ShortDesc 填进来）
-                    const p = {
-                      buildings: data.buildings,
-                      stack: data.stack,
-                    };
-                    setParsed(p);
-                    const keys = detectSystemTags({
-                      title: title || data.blueprint.ShortDesc || "",
-                      description: description || data.blueprint.Desc,
-                      buildings: p.buildings,
-                      stack: p.stack,
-                    });
-                    setPreviewTags(keys.map((k) => SYSTEM_TAGS[k]));
-                    setBuildings(data.buildings);
-                    if (!products.length) {
-                      setProducts(data.products);
-                    }
-                    if (!tags.length) {
-                      const tags: RecipePanelItem[] = [];
-                      data.products.forEach((val) => {
-                        if (val.count > 0) {
-                          tags.push({
-                            item_id: val.item_id,
-                            name: val.name,
-                            icon_path: val.icon_path,
-                          });
-                        }
-                      });
-                      setTags(tags);
-                    }
-                  });
-              }
-            }}
-          />
-        </Form.Item>
-        <Form.Item name="collections" label={t("blueprint_collection")}>
-          <TreeSelect
-            className="w-full"
-            treeData={buildSelectTree(tree as unknown as CollectionTree[])}
-            treeDefaultExpandedKeys={expandedTreeKey(
-              tree as unknown as CollectionTree[],
-              1
+    <div className="mx-auto w-full min-w-0 max-w-6xl pb-8">
+      <div className="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_20rem] lg:items-start">
+        <div className="flex min-w-0 flex-col gap-6">
+          <h1 className="text-2xl font-semibold tracking-tight text-foreground">
+            {state.isEdit ? t("edit_title") : t("create_title")}
+          </h1>
+
+          <form
+            noValidate
+            onSubmit={handleSubmit}
+            className="flex flex-col gap-6"
+          >
+            {state.formError && (
+              <Alert variant="destructive">
+                <AlertDescription>{state.formError}</AlertDescription>
+              </Alert>
             )}
-            onTreeExpand={(keys) => {
-              localStorage.setItem("expandedTreeKey", JSON.stringify(keys));
-            }}
-            multiple
-          />
-        </Form.Item>
-        <Form.Item
-          label={t("blueprint_tags")}
-          extra={
-            parse.data &&
-            parse.data.products && (
-              <div className="flex flex-row justify-end py-2">
-                <Button
-                  type="primary"
-                  size="small"
-                  onClick={() => {
-                    // 判断产物中是否有建筑,有建筑只保留建筑
-                    // 否则判断产量第一与第二之间的差值,差值大于50%剔除
-                    if (parse.data!.products.find((val) => val.can_build)) {
-                      setTags(
-                        parse
-                          .data!.products.filter((val) => val.can_build)
-                          .map((val) => {
-                            return {
-                              item_id: val.item_id,
-                              name: val.name,
-                              icon_path: val.icon_path,
-                            };
-                          })
-                      );
-                    } else {
-                      parse.data!.products.sort((a, b) => b.count - a.count);
-                      // 如果后一个产量大于前一个产量的50%则保留
-                      const tags: RecipePanelItem[] = [];
-                      for (
-                        let index = 0;
-                        index < parse.data!.products.length;
-                        index++
-                      ) {
-                        let val = parse.data!.products[index];
-                        if (index == 0) {
-                          tags.push({
-                            item_id: val.item_id,
-                            name: val.name,
-                            icon_path: val.icon_path,
-                          });
-                        } else if (
-                          val.count >
-                          parse.data!.products[index - 1].count * 0.5
-                        ) {
-                          tags.push({
-                            item_id: val.item_id,
-                            name: val.name,
-                            icon_path: val.icon_path,
-                          });
-                        } else {
-                          break;
-                        }
-                      }
-                      setTags(tags);
-                    }
-                  }}
-                >
-                  {t("generation_tag")}
-                </Button>
-              </div>
-            )
-          }
-        >
-          <RecipePanel
-            visible={visibleTagPanel}
-            onClickOutSide={() => {
-              setVisibleTagPanel(false);
-            }}
-            onSelect={(val) => {
-              setTags((prevTags) => {
-                for (const tag of prevTags) {
-                  if (tag.item_id == val.item_id) {
-                    message.warning(t("tag_exist"));
-                    return prevTags;
-                  }
+
+            {state.redetectedNotice && (
+              <Alert variant="info">
+                <AlertTitle>{t("redetected_title")}</AlertTitle>
+                <AlertDescription>{t("redetected_desc")}</AlertDescription>
+              </Alert>
+            )}
+
+            <CodeSection
+              isEdit={state.isEdit}
+              phase={state.phase}
+              code={state.code}
+              codeEditing={state.codeEditing}
+              hasStoredCode={Boolean(stored)}
+              codeMatchesStored={codeMatchesStored}
+              parseError={state.parseError}
+              fieldError={state.fieldErrors.code}
+              buildings={state.buildings}
+              area={state.area}
+              coverSources={previewCoverSources}
+              title={state.title}
+              onCodeChange={handleCodeChange}
+              onOpenEditor={() => dispatch({ type: "openCodeEditor" })}
+              onCancelEditor={() => dispatch({ type: "cancelCodeEditor" })}
+              onRestoreOriginalCode={() => {
+                if (stored) {
+                  handleCodeChange(stored.code);
                 }
-                return [...prevTags, val];
-              });
-              setVisibleTagPanel(false);
-            }}
-          >
-            <div
-              onClick={() => {
-                setVisibleTagPanel(true);
               }}
-            >
-              <Select
-                className="w-full py-1"
-                mode="multiple"
-                allowClear
-                value={tags.map((tag) => tag.name)}
-                dropdownStyle={{ display: "none" }}
-                dropdownRender={() => <></>}
-                tagRender={(props) => {
-                  const item = tags.find((tag) => tag.name == props.value);
-                  // rc-select 也会为折叠的「+N」占位调用 tagRender（value 为空）
-                  if (props.isMaxTag || !item) {
-                    return <Tag className="mr-2">{props.label}</Tag>;
-                  }
-                  return (
-                    <Tag
-                      icon={
-                        <Avatar
-                          shape="square"
-                          size="small"
-                          src={"/images/" + item.icon_path + ".png"}
-                        />
-                      }
-                      className="mr-2"
-                      closable
-                      onClose={(v) => {
-                        setTags((prevTags) => {
-                          return prevTags.filter(
-                            (tag) => tag.name != props.value
-                          );
-                        });
-                      }}
-                    >
-                      {props.value}
-                    </Tag>
-                  );
-                }}
-              />
-            </div>
-          </RecipePanel>
-        </Form.Item>
-        {/* 文字标签：仙术 / 一塔一物 / 黑盒 由系统自动识别，作者不能选、也不能自建标签。
-            解析蓝图后先在前端跑一遍识别把结果亮出来（和服务端同一套逻辑），提交时服务端再算一次落库 */}
-        <Form.Item
-          label={t("blueprint_tags_text")}
-          extra={
-            <Typography.Text type="secondary" className="text-xs">
-              {t("tag_auto_hint")}
-            </Typography.Text>
-          }
-        >
-          <div
-            className="flex flex-row flex-wrap items-center gap-1.5"
-            style={{
-              width: "100%",
-              padding: "8px 12px",
-              border: `1px solid ${token.colorBorder}`,
-              borderRadius: 6,
-            }}
-          >
-            {SYSTEM_TAG_KEYS.map((k) => {
-              const d = SYSTEM_TAGS[k];
-              const hit = previewTags.some((p) => p.key === k);
-              return hit ? (
-                <Tag key={k} color={tagPreset(d)} className="px-2 py-0.5 !mr-0">
-                  <TagIcon icon={d.icon} /> {t("tag_" + k, { defaultValue: d.name })}
-                </Tag>
-              ) : (
-                <Tag
-                  key={k}
-                  className="px-2 py-0.5 !mr-0"
-                  style={{ color: token.colorTextQuaternary, borderColor: token.colorBorder }}
-                >
-                  <TagIcon icon={d.icon} /> {t("tag_" + k, { defaultValue: d.name })}
-                </Tag>
-              );
-            })}
-            {!parsed && (
-              <Typography.Text type="secondary" className="text-xs">
-                {t("tag_preview_wait")}
-              </Typography.Text>
-            )}
-          </div>
-        </Form.Item>
-        <Divider />
-        <Form.Item
-          name="title"
-          label={t("title")}
-          rules={[{ required: true }, { type: "string", min: 2, max: 40 }]}
-        >
-          <Input />
-        </Form.Item>
-        <Form.Item name="description" label={t("description")}>
-          <Input.TextArea rows={4} />
-        </Form.Item>
-        <Form.Item
-          label={t("please_upload_cover_picture")}
-          valuePropName="fileList"
-        >
-          <DndContext sensors={[sensor]} onDragEnd={onDragEnd}>
-            <SortableContext
-              items={picList.map((i) => i.uid)}
-              strategy={verticalListSortingStrategy}
-            >
-              <Upload
-                maxCount={10}
-                multiple
-                fileList={picList}
-                accept="image/*"
-                listType="picture-card"
-                onChange={({ fileList }) => {
-                  setPicList(fileList);
-                }}
-                customRequest={(req) => {
-                  if (!req) {
-                    return;
-                  }
-                  // 直接上传文件，由服务端写入本地存储
-                  upload("blueprint", req.file, t, req);
-                }}
-                itemRender={(originNode, file) => {
-                  return <PicCard originNode={originNode} file={file} />;
-                }}
-              >
-                <PlusOutlined className="text-xl" />
-              </Upload>
-            </SortableContext>
-          </DndContext>
-        </Form.Item>
-        <Form.Item label={t("buildings")}>
-          <div className="flex flex-row gap-5 bg-gray-500 dark:bg-gray-700 py-4 px-2 flex-wrap">
-            {buildings.map((val) => {
-              return (
-                <Badge count={val.count} overflowCount={999} color="cyan">
-                  <Avatar
-                    shape="square"
-                    src={"/images/" + val.icon_path + ".png"}
-                    style={{
-                      height: 40,
-                      width: 40,
-                    }}
-                    alt={val.name}
-                  >
-                    {val.name}
-                  </Avatar>
-                </Badge>
-              );
-            })}
-          </div>
-        </Form.Item>
-        <Form.Item label={t("products")}>
-          <div className="flex flex-row gap-5 bg-gray-500 dark:bg-gray-700 py-4 px-2 flex-wrap items-center">
-            {products
-              .sort((a, b) => b.count - a.count)
-              .map((val, index) => {
-                return (
-                  <Popover
-                    key={val.item_id}
-                    placement="rightTop"
-                    content={
+            />
+
+            {showRest && (
+              <>
+                <Field invalid={Boolean(state.fieldErrors.title)}>
+                  <FieldLabel htmlFor="blueprint-title">
+                    {t("title_label")}
+                  </FieldLabel>
+                  <Input
+                    id="blueprint-title"
+                    value={state.title}
+                    maxLength={40}
+                    placeholder={t("title_placeholder")}
+                    aria-invalid={Boolean(state.fieldErrors.title) || undefined}
+                    onChange={(e) =>
+                      dispatch({ type: "editTitle", value: e.target.value })
+                    }
+                  />
+                  {state.fieldErrors.title && (
+                    <FieldError match>{state.fieldErrors.title}</FieldError>
+                  )}
+                </Field>
+
+                {state.detected && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted/50 px-3 py-2 text-sm text-muted-foreground">
+                    <span>{t("detected_hint")}</span>
+                    {showRestore && (
                       <Button
-                        type="text"
-                        icon={
-                          <DeleteOutlined
-                            color="red"
-                            onClick={() => {
-                              setProducts((produces) =>
-                                produces.filter((_, i) => i != index)
-                              );
-                            }}
-                            className="cursor-pointer"
-                          />
-                        }
-                      >
-                        {t("delete")}
-                      </Button>
-                    }
-                  >
-                    <div className="flex flex-col items-center gap-2">
-                      <Badge
-                        count={
-                          val.count > 0
-                            ? t("produce")
-                            : val.count == 0
-                            ? t("product_equal")
-                            : t("consume")
-                        }
-                        color={val.count >= 0 ? "green" : "orange"}
-                        className="border-0"
-                      >
-                        <Avatar
-                          shape="square"
-                          src={"/images/" + val.icon_path + ".png"}
-                          style={{
-                            height: 40,
-                            width: 40,
-                          }}
-                          alt={val.name}
-                        >
-                          {val.name}
-                        </Avatar>
-                      </Badge>
-                      <InputNumber
-                        className="w-20"
-                        value={val.count}
-                        onChange={(value) => {
-                          setProducts((p) => {
-                            p[index].count = value as number;
-                            return [...p];
-                          });
+                        type="button"
+                        variant="link"
+                        size="sm"
+                        className="h-auto p-0"
+                        onClick={() => {
+                          dispatch({ type: "restoreDetected" });
+                          notify.info(t("restored_toast"));
                         }}
-                      />
-                    </div>
-                  </Popover>
-                );
-              })}
-            <RecipePanel
-              visible={visiblePanel}
-              onClickOutSide={() => {
-                setVisiblePanel(false);
-              }}
-              onSelect={(val) => {
-                setProducts((p) => {
-                  const index = p.findIndex((v) => v.item_id == val.item_id);
-                  if (index == -1) {
-                    p.push({
-                      item_id: val.item_id,
-                      name: val.name,
-                      icon_path: val.icon_path,
-                      count: 0,
-                    });
-                  } else {
-                    message.warning(t("product_exist"));
+                      >
+                        <RotateCcwIcon data-icon="inline-start" />
+                        {t("restore_detected")}
+                      </Button>
+                    )}
+                  </div>
+                )}
+
+                {/* 用途：单选，可不选 */}
+                <section
+                  id="publish-purpose"
+                  tabIndex={-1}
+                  aria-labelledby="publish-purpose-label"
+                  className="flex flex-col gap-2 outline-none"
+                >
+                  <span
+                    id="publish-purpose-label"
+                    className="text-sm leading-none font-medium text-foreground"
+                  >
+                    {t("purpose_label")}
+                  </span>
+                  <div
+                    role="group"
+                    aria-labelledby="publish-purpose-label"
+                    className="flex flex-wrap gap-2"
+                  >
+                    {VALID_PURPOSES.map((p) => {
+                      const active = state.purpose === p;
+                      return (
+                        <Button
+                          key={p}
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          aria-pressed={active}
+                          onClick={() =>
+                            dispatch({
+                              type: "editPurpose",
+                              value: active ? null : p,
+                            })
+                          }
+                          className={cn(
+                            "h-9 px-3 font-normal max-md:h-11",
+                            active &&
+                              "border-primary bg-secondary font-medium text-secondary-foreground hover:bg-secondary/80"
+                          )}
+                        >
+                          {t(`purpose_${p}`)}
+                        </Button>
+                      );
+                    })}
+                  </div>
+                  {state.fieldErrors.purpose ? (
+                    <p role="alert" className="text-sm text-destructive">
+                      {state.fieldErrors.purpose}
+                    </p>
+                  ) : (
+                    <p className="text-sm text-muted-foreground">
+                      {t("purpose_hint")}
+                    </p>
+                  )}
+                </section>
+
+                {/* 特点：多选，每项选中后展示对应解释 */}
+                <section
+                  id="publish-traits"
+                  tabIndex={-1}
+                  aria-labelledby="publish-traits-label"
+                  className="flex flex-col gap-2 outline-none"
+                >
+                  <span
+                    id="publish-traits-label"
+                    className="text-sm leading-none font-medium text-foreground"
+                  >
+                    {t("traits_label")}
+                  </span>
+                  <div
+                    role="group"
+                    aria-labelledby="publish-traits-label"
+                    className="flex flex-wrap gap-2"
+                  >
+                    {SYSTEM_TAG_KEYS.map((key) => {
+                      const active = state.traits.includes(key);
+                      return (
+                        <Button
+                          key={key}
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          aria-pressed={active}
+                          onClick={() =>
+                            dispatch({ type: "toggleTrait", trait: key })
+                          }
+                          className={cn(
+                            "h-9 gap-1.5 px-3 font-normal max-md:h-11",
+                            active &&
+                              "border-primary bg-secondary font-medium text-secondary-foreground hover:bg-secondary/80"
+                          )}
+                        >
+                          <TraitIcon trait={key} className="size-4" />
+                          {t(`trait_${key}`)}
+                        </Button>
+                      );
+                    })}
+                  </div>
+                  {state.fieldErrors.traits ? (
+                    <p role="alert" className="text-sm text-destructive">
+                      {state.fieldErrors.traits}
+                    </p>
+                  ) : state.traits.length > 0 ? (
+                    <ul className="flex flex-col gap-1 text-sm text-muted-foreground">
+                      {state.traits.map((key) => (
+                        <li key={key}>
+                          <span className="font-medium text-foreground">
+                            {t(`trait_${key}`)}
+                          </span>
+                          {": "}
+                          {t(`trait_${key}_desc`)}
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="text-sm text-muted-foreground">
+                      {t("traits_none")}
+                    </p>
+                  )}
+                </section>
+
+                <ItemsSection
+                  items={state.items}
+                  error={state.fieldErrors.items}
+                  onChangeRole={(key, role) =>
+                    dispatch({ type: "editItemRole", key, role })
                   }
-                  return [...p];
-                });
-                setVisiblePanel(false);
-              }}
-            >
-              <PlusOutlined
-                className="text-xl"
-                style={{
-                  cursor: "pointer",
-                }}
-                onClick={() => {
-                  setVisiblePanel(true);
-                }}
-              />
-            </RecipePanel>
-          </div>
-        </Form.Item>
-        <Form.Item name="original" valuePropName="checked">
-          <Checkbox>{t("original_desc")}</Checkbox>
-        </Form.Item>
-        <div className="flex flex-row-reverse mt-2 gap-2">
-          <Button
-            type="primary"
-            loading={fetcher.state != "idle" || request.loading}
-            onClick={() => {
-              const data = formRef.getFieldsValue();
-              if (blueprint?.id) {
-                data.id = blueprint.id;
-              }
-              data.products = products;
-              data.pic_list = [];
-              picList.forEach((val) => {
-                if (val.response) {
-                  data.pic_list.push(val.response.url);
-                }
-              });
-              data.tags = tags;
-              data.user_tags = userTags.map((d) => d.name);
-              fetcher.submit(data, {
-                method: "POST",
-                encType: "application/json",
-              });
-            }}
-          >
-            {blueprint ? t("update") : t("submit")}
-          </Button>
-          {blueprint && (
-            <Button
-              type="default"
-              danger
-              loading={request.loading}
-              onClick={() => {
-                Modal.confirm({
-                  title: t("delete_blueprint"),
-                  content: t("delete_blueprint_confirm"),
-                  okText: t("confirm"),
-                  cancelText: t("cancel"),
-                  onOk: () => {
-                    request
-                      .submit({
-                        method: "DELETE",
-                        params: {
-                          id: blueprint.id,
-                        },
+                  onChangeRate={(key, rate) =>
+                    dispatch({ type: "editItemRate", key, rate })
+                  }
+                  onRemove={(key) => dispatch({ type: "removeItem", key })}
+                  onAdd={(itemId) =>
+                    dispatch({ type: "addItem", item_id: itemId })
+                  }
+                />
+
+                <CoverSection
+                  pics={state.pics}
+                  noLayout={state.noLayout}
+                  layoutUrl={state.layoutUrl}
+                  icons={state.icons}
+                  buildings={state.buildings}
+                  title={state.title}
+                  error={state.fieldErrors.pics || state.fieldErrors.noLayout}
+                  onPicsChange={(pics) => dispatch({ type: "editPics", pics })}
+                  onRemoveLayout={() => dispatch({ type: "removeLayout" })}
+                  onUseLayout={() => dispatch({ type: "useLayout" })}
+                  onUploadBusyChange={setUploadBusy}
+                />
+
+                <DescriptionSection
+                  value={state.description}
+                  error={state.fieldErrors.description}
+                  onChange={(value) =>
+                    dispatch({ type: "editDescription", value })
+                  }
+                />
+
+                <Field invalid={Boolean(state.fieldErrors.collections)}>
+                  <FieldLabel htmlFor="publish-collections">
+                    {t("collections_label")}
+                  </FieldLabel>
+                  <CollectionPicker
+                    id="publish-collections"
+                    multiple
+                    allowCreate
+                    collections={initialTree}
+                    value={state.collections}
+                    placeholder={t("collections_placeholder")}
+                    aria-invalid={
+                      Boolean(state.fieldErrors.collections) || undefined
+                    }
+                    onChange={(collections) =>
+                      dispatch({ type: "editCollections", collections })
+                    }
+                  />
+                  {state.fieldErrors.collections && (
+                    <FieldError match>
+                      {state.fieldErrors.collections}
+                    </FieldError>
+                  )}
+                </Field>
+
+                <Field orientation="horizontal">
+                  <Checkbox
+                    id="publish-original"
+                    checked={state.original}
+                    onCheckedChange={(checked) =>
+                      dispatch({
+                        type: "editOriginal",
+                        original: checked === true,
                       })
-                      .success(() => {
-                        message.success(t("delete_blueprint_success"));
-                        location.href = uLocale + "/";
-                      });
-                  },
-                });
+                    }
+                  />
+                  <FieldLabel htmlFor="publish-original">
+                    {t("original_label")}
+                  </FieldLabel>
+                </Field>
+              </>
+            )}
+
+            {/* 桌面留在表单底部；手机固定在屏幕底边 */}
+            <div
+              data-bottom-bar
+              className="fixed inset-x-0 bottom-0 z-30 flex items-center gap-3 border-t border-border bg-background/95 px-4 py-3 backdrop-blur-sm md:static md:border-0 md:bg-transparent md:px-0 md:py-0 md:backdrop-blur-none"
+            >
+              <Button
+                type="submit"
+                size="lg"
+                busy={saving}
+                disabled={!canSubmit}
+                className="max-md:w-full"
+              >
+                {saving
+                  ? t("saving")
+                  : state.isEdit
+                    ? t("update_button")
+                    : t("publish_button")}
+              </Button>
+              {saveHint && (
+                <span className="hidden text-sm text-muted-foreground md:inline">
+                  {saveHint}
+                </span>
+              )}
+            </div>
+          </form>
+        </div>
+
+        <PublishPreview
+          state={state}
+          coverSources={previewCoverSources}
+          user={user}
+        />
+      </div>
+
+      {/* 离开确认弹窗 */}
+      <AlertDialog
+        open={blocker.state === "blocked"}
+        onOpenChange={(open) => {
+          if (!open && blocker.state === "blocked") {
+            blocker.reset();
+          }
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {state.isEdit ? t("edit_title") : t("create_title")}
+            </AlertDialogTitle>
+            <AlertDialogDescription>{t("leave_confirm")}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel
+              onClick={() => {
+                if (blocker.state === "blocked") blocker.reset();
               }}
             >
-              {t("delete")}
-            </Button>
-          )}
-        </div>
-      </Form>
-    </Card>
+              {t("leave_stay")}
+            </AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              onClick={() => {
+                if (blocker.state === "blocked") blocker.proceed();
+              }}
+            >
+              {t("leave_leave")}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </div>
   );
 }

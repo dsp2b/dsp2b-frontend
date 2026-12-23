@@ -12,16 +12,24 @@ datasource db {
 
 // npx prisma db push
 model user {
-  id                String              @id @default(auto()) @map("_id") @db.ObjectId
-  username          String              @unique
-  password          String
-  avatar            String?
-  description       String?
-  email             String?             @unique
-  createtime        DateTime            @default(now()) @db.Timestamp
-  collection        collection[]
-  blueprint         blueprint[]
-  blueprint_comment blueprint_comment[]
+  id                  String              @id @default(auto()) @map("_id") @db.ObjectId
+  username            String              @unique
+  password            String
+  avatar              String?
+  description         String?
+  // 不设唯一索引：MongoDB 把“没有邮箱”也当成一个值，第二个无邮箱的 QQ 用户会注册失败。
+  // 每个邮箱只有一个账号由注册验证码的一次性消费保证
+  email               String?
+  createtime          DateTime            @default(now()) @db.Timestamp
+  // 最近一次设置密码的时间：改密码后，在此之前签发的登录会话全部失效（app/utils/session-policy.ts）。
+  // 老用户为空，上线前已有的登录继续有效，直到该用户改密码。
+  // 不用 @db.Timestamp：它只精确到秒，分不清同一秒内改密码前后签发的会话
+  password_updated_at DateTime?
+  collection          collection[]
+  blueprint           blueprint[]
+  blueprint_comment   blueprint_comment[]
+
+  @@index([email])
 }
 
 model email_verify_code {
@@ -29,6 +37,10 @@ model email_verify_code {
   email      String   @unique
   code       String
   createtime DateTime @default(now()) @db.Timestamp
+  // 用途：register | reset。注册和找回密码的验证码不能互相使用；老数据为空
+  purpose    String?
+  // 输错次数，连续输错 5 次后作废，须重新获取
+  attempts   Int      @default(0)
 }
 
 enum oauth_type {
@@ -85,7 +97,7 @@ model blueprint {
   // 文字标签（存标签 key，定义见 tag_def 表）：系统标签（仙术 / 一塔一物，自动识别）
   // + 用户自建标签。和 tags_id 分开：tags_id 是产物物品 ID（图标来自 itemProtoSet），
   // 文字标签不是物品。一张蓝图可同时多个标签，仙术也可以同时是一塔一物。
-  tag                  String[]              @default([])
+  tag                  String[]               @default([])
   pic_list             String[]
   blueprint            String
   game_version         String
@@ -94,6 +106,17 @@ model blueprint {
   // 仙术识别用，老数据没有这个字段。
   stack                String?
   icons                String?
+  // 用途（共用取值 purpose：production | mall | power | mining | dyson | defense | logistics），
+  // 由识别得出，作者可改
+  purpose              String?
+  // 占地：宽、高、区域数
+  area_width           Int?
+  area_height          Int?
+  area_count           Int?
+  // 作者修改过用途、特点或物品；回填时不覆盖
+  edited               Boolean?
+  // 作者选择不用布局图作封面，之后批量生成也不补回
+  no_layout            Boolean?
   copy_count           Int                    @default(0)
   original             Int                    @default(2)
   status               Int                    @default(1)
@@ -137,6 +160,10 @@ model blueprint_product {
   item_id      Int
   count        Int
   createtime   DateTime  @default(now()) @db.Timestamp
+  // 类型（共用取值 role：main | byproduct | surplus | input）
+  role         String?
+  // 不取整的每分钟数量；有 role 而 rate 为空表示无法计算
+  rate         Float?
 
   @@index([item_id])
 }

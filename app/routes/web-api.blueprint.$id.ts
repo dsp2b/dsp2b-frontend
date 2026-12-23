@@ -2,14 +2,14 @@ import type { ActionFunctionArgs, LoaderFunctionArgs } from "react-router";
 import { ErrBuleprint, ErrCollection, ErrUser } from "~/code/user";
 import prisma from "~/db.server";
 import { authenticator } from "~/services/auth.server";
-import { deleteBlueprint, postLike, blueprintBuildings } from "~/services/blueprint.server";
+import { deleteBlueprint, postLike } from "~/services/blueprint.server";
+import { saveCollect } from "~/services/collection-lock.server";
+import { isValidBlueprintId } from "~/utils/cors";
 import {
-  ensureSystemTagRows,
-  recountTagUsage,
-  resolveTagDefs,
-  findUserTag,
-} from "~/services/tag.server";
-import { detectSystemTags, isValidUserTagName } from "~/utils/blueprint-tag";
+  buildCollectionTree,
+  flattenTree,
+  searchCollections,
+} from "~/utils/collection-tree";
 import { checkSameOrigin } from "~/utils/csrf.server";
 import {
   errBadRequest,
@@ -18,10 +18,12 @@ import {
 } from "~/utils/errcode";
 import { json, success } from "~/utils/httputils";
 import { jsonData, notifyCollectionUpdate } from "~/utils/utils.server";
+import i18next from "~/i18next.server";
+import { validateReplaceBody } from "~/utils/replace";
 
 export async function loader({ request, params }: LoaderFunctionArgs) {
   const id = params["id"];
-  if (!id) {
+  if (!isValidBlueprintId(id)) {
     return errNotFound(request, ErrBuleprint.NotFound);
   }
   const url = new URL(request.url);
@@ -29,8 +31,13 @@ export async function loader({ request, params }: LoaderFunctionArgs) {
 
   const blueprint = await prisma.blueprint.findUnique({
     where: { id },
+    select: {
+      id: true,
+      status: true,
+      blueprint: act === "copy",
+    },
   });
-  if (!blueprint) {
+  if (!blueprint || blueprint.status !== 1) {
     return errNotFound(request, ErrBuleprint.NotFound);
   }
 
@@ -40,26 +47,32 @@ export async function loader({ request, params }: LoaderFunctionArgs) {
       return errBadRequest(request, ErrUser.UserNotLogin);
     }
     const keyword = url.searchParams.get("keyword") || "";
-    const collection = await prisma.collection.findMany({
-      where: {
-        user_id: user.id,
-        title: {
-          contains: keyword,
+    const [allCollections, links] = await Promise.all([
+      prisma.collection.findMany({
+        where: { user_id: user.id, status: 1 },
+        orderBy: { createtime: "desc" },
+      }),
+      prisma.blueprint_collection.findMany({
+        where: {
+          blueprint_id: blueprint.id,
+          collection: { user_id: user.id },
         },
-      },
-      include: {
-        blueprint_collection: {
-          where: {
-            blueprint_id: blueprint.id,
-          },
-          orderBy: {
-            createtime: "asc",
-          },
-        },
-      },
-      take: 10,
+        select: { collection_id: true },
+      }),
+    ]);
+
+    const checkedSet = new Set(links.map((l) => l.collection_id));
+    const flat = flattenTree(buildCollectionTree(allCollections));
+    const filtered = keyword ? searchCollections(flat, keyword) : flat;
+
+    return json({
+      collection: filtered.map((item) => ({
+        id: item.id,
+        title: item.title,
+        path: item.path,
+        checked: checkedSet.has(item.id),
+      })),
     });
-    return json({ collection });
   }
 
   if (act === "copy") {
@@ -71,7 +84,8 @@ export async function loader({ request, params }: LoaderFunctionArgs) {
         },
       },
     });
-    return json({ blueprint });
+    // 兼容已打开的旧页面（读取 data.blueprint.blueprint），但仅返回蓝图代码
+    return json({ blueprint: { blueprint: blueprint.blueprint } });
   }
 
   return errBadRequest(request, -1);
@@ -83,7 +97,7 @@ export async function action({ request, params }: ActionFunctionArgs) {
     return csrfError;
   }
   const id = params["id"];
-  if (!id) {
+  if (!isValidBlueprintId(id)) {
     return errNotFound(request, ErrBuleprint.NotFound);
   }
 
@@ -96,48 +110,98 @@ export async function action({ request, params }: ActionFunctionArgs) {
       const blueprint = await prisma.blueprint.findUnique({
         where: { id },
       });
-      if (!blueprint || blueprint.user_id != user.id) {
+      if (!blueprint || blueprint.status !== 1 || blueprint.user_id != user.id) {
         return errNotFound(request, ErrBuleprint.NotFound);
       }
-      await prisma.$transaction(async (tx) => {
-        const collections = await tx.blueprint_collection.findMany({
-          where: {
-            blueprint_id: blueprint.id,
-          },
-        });
-        collections.forEach((val) => {
-          notifyCollectionUpdate(val.collection_id);
-        });
-        await deleteBlueprint(tx, blueprint);
+      const collectionIds = await deleteBlueprint(blueprint);
+      collectionIds.forEach((cid) => {
+        notifyCollectionUpdate(cid);
       });
       return success();
     }
 
     if (request.method === "POST") {
-      const data = await jsonData<{
-        action: string;
-        like: boolean;
-        checked: "add" | "remove";
-        collection_id: string;
-      }>(request);
+      let data: {
+        action?: string;
+        like?: boolean;
+        checked?: "add" | "remove";
+        collection_id?: string;
+        add?: unknown;
+        remove?: unknown;
+      };
+      try {
+        const raw = await jsonData<unknown>(request);
+        if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+          return errBadRequest(request, -1);
+        }
+        data = raw as typeof data;
+      } catch {
+        return errBadRequest(request, -1);
+      }
       const blueprint = await prisma.blueprint.findUnique({
         where: { id },
       });
-      if (!blueprint) {
+      if (!blueprint || blueprint.status !== 1) {
         return errNotFound(request, ErrBuleprint.NotFound);
       }
       switch (data.action) {
         case "replace": {
-          const resp = await fetch(
-            process.env.RPC_URL + "/blueprint/" + id + "/replace",
-            {
-              method: "POST",
-              body: JSON.stringify(data),
-              headers: {
-                "Content-Type": "application/json",
-              },
-            }
-          );
+          const t = await i18next.getFixedT(request, "replace");
+          const validation = validateReplaceBody(data);
+          if (!validation.ok) {
+            return json(
+              { code: 400, msg: t("error_invalid_body") },
+              { status: 400 }
+            );
+          }
+          let resp: Response;
+          try {
+            resp = await fetch(
+              process.env.RPC_URL + "/blueprint/" + id + "/replace",
+              {
+                method: "POST",
+                body: JSON.stringify({
+                  building: validation.building,
+                  recipe: validation.recipe,
+                }),
+                headers: {
+                  "Content-Type": "application/json",
+                },
+              }
+            );
+          } catch (e) {
+            console.error(e);
+            return json(
+              { code: 502, msg: t("error_service_unreachable") },
+              { status: 502 }
+            );
+          }
+          let body: unknown = null;
+          try {
+            body = await resp.json();
+          } catch {
+            body = null;
+          }
+          const result =
+            body && typeof body === "object"
+              ? (body as { code?: unknown; data?: unknown })
+              : null;
+          const payload =
+            result?.data && typeof result.data === "object"
+              ? (result.data as { blueprint?: unknown })
+              : null;
+          const code = payload?.blueprint;
+          if (
+            resp.status !== 200 ||
+            result?.code !== 0 ||
+            typeof code !== "string" ||
+            code.length === 0
+          ) {
+            return json(
+              { code: 502, msg: t("error_service_failed") },
+              { status: 502 }
+            );
+          }
           await prisma.blueprint.update({
             where: { id: blueprint.id },
             data: {
@@ -146,46 +210,87 @@ export async function action({ request, params }: ActionFunctionArgs) {
               },
             },
           });
-          return resp;
+          return json({
+            code: 0,
+            msg: "success",
+            data: { blueprint: code },
+          });
         }
         case "like":
-          return postLike(request, blueprint, data.like);
+          return postLike(request, blueprint, Boolean(data.like));
         case "collect": {
           const user = await authenticator.isAuthenticated(request);
           if (!user) {
             return errBadRequest(request, ErrUser.UserNotLogin);
           }
-          const collection = await prisma.collection.findUnique({
-            where: { id: data.collection_id },
-          });
-          if (!collection || collection.user_id != user.id) {
+
+          // 支持批量保存（add / remove 数组）以及单个切换（collection_id + checked）
+          const addIds = new Set<string>();
+          const removeIds = new Set<string>();
+          if (data.add !== undefined || data.remove !== undefined) {
+            if (
+              (data.add !== undefined && !Array.isArray(data.add)) ||
+              (data.remove !== undefined && !Array.isArray(data.remove))
+            ) {
+              return errBadRequest(request, -1);
+            }
+            for (const cid of (data.add as unknown[]) ?? []) {
+              if (typeof cid === "string") addIds.add(cid);
+            }
+            for (const cid of (data.remove as unknown[]) ?? []) {
+              if (typeof cid === "string") {
+                removeIds.add(cid);
+                addIds.delete(cid);
+              }
+            }
+          } else if (data.collection_id) {
+            if (data.checked === "add") {
+              addIds.add(data.collection_id);
+            } else if (data.checked === "remove") {
+              removeIds.add(data.collection_id);
+            } else {
+              return errBadRequest(request, -1);
+            }
+          } else {
             return errBadRequest(request, ErrCollection.NotFound);
           }
-          const count = await prisma.blueprint_collection.count({
-            where: { collection_id: data.collection_id },
+
+          const allTargetIds = Array.from(new Set([...addIds, ...removeIds]));
+          if (allTargetIds.length === 0) {
+            return success();
+          }
+          if (allTargetIds.some((cid) => !isValidBlueprintId(cid))) {
+            return errBadRequest(request, ErrCollection.NotFound);
+          }
+
+          const ownedCollections = await prisma.collection.findMany({
+            where: {
+              id: { in: allTargetIds },
+              user_id: user.id,
+              status: 1,
+            },
+            select: { id: true },
           });
-          if (count > 100) {
+          if (ownedCollections.length !== allTargetIds.length) {
+            return errBadRequest(request, ErrCollection.NotFound);
+          }
+
+          const saveStatus = await saveCollect(
+            prisma,
+            blueprint.id,
+            Array.from(addIds),
+            Array.from(removeIds)
+          );
+          if (saveStatus === "full") {
             return errBadRequest(request, ErrBuleprint.CollectionCountLimit);
           }
-          switch (data.checked) {
-            case "add":
-              await prisma.blueprint_collection.create({
-                data: {
-                  blueprint_id: blueprint.id,
-                  collection_id: data.collection_id,
-                },
-              });
-              break;
-            case "remove":
-              await prisma.blueprint_collection.deleteMany({
-                where: {
-                  blueprint_id: blueprint.id,
-                  collection_id: data.collection_id,
-                },
-              });
-              break;
+          if (saveStatus === "missing") {
+            return errBadRequest(request, ErrCollection.NotFound);
           }
-          notifyCollectionUpdate(data.collection_id, blueprint.id);
+
+          for (const cid of allTargetIds) {
+            notifyCollectionUpdate(cid, blueprint.id);
+          }
           return success();
         }
         case "copy":
@@ -198,58 +303,6 @@ export async function action({ request, params }: ActionFunctionArgs) {
             },
           });
           return success();
-        // 作者本人修改蓝图的文字标签。只接受用户标签的名字列表；系统标签
-        //（仙术 / 一塔一物）不接受前端传值，服务端按蓝图数据重新算，防止伪造。
-        case "tag": {
-          const user = await authenticator.isAuthenticated(request);
-          if (!user) {
-            return errBadRequest(request, ErrUser.UserNotLogin);
-          }
-          if (blueprint.user_id != user.id) {
-            return errNotFound(request, ErrBuleprint.NotFound);
-          }
-          const data2 = data as unknown as { tags?: string[] };
-          const names = Array.from(
-            new Set((data2.tags || []).map((s) => (s || "").trim()).filter(Boolean))
-          );
-          if (names.length > 10) {
-            return errBadRequest(request, ErrBuleprint.UserTagTooMany);
-          }
-          await ensureSystemTagRows();
-          const userKeys: string[] = [];
-          for (const name of names) {
-            if (!isValidUserTagName(name)) {
-              return errBadRequest(request, ErrBuleprint.UserTagInvalid);
-            }
-            // 只认已有的标签，不新建（UI 已去掉创建入口，这里挡住直接调接口）
-            const key = await findUserTag(name);
-            if (!key) {
-              return errBadRequest(request, ErrBuleprint.UserTagInvalid);
-            }
-            userKeys.push(key);
-          }
-          let stack = null;
-          try {
-            stack = blueprint.stack ? JSON.parse(blueprint.stack) : null;
-          } catch {
-            stack = null;
-          }
-          const system = detectSystemTags({
-            title: blueprint.title,
-            description: blueprint.description,
-            buildings: blueprintBuildings(blueprint.buildings),
-            stack,
-          });
-          const next = [...system, ...userKeys];
-          const old = blueprint.tag ?? [];
-          await prisma.blueprint.update({
-            where: { id: blueprint.id },
-            data: { tag: next },
-          });
-          await recountTagUsage([...old, ...next]);
-          // 前端 useRequest.success() 取的是响应体的 data 字段，要包一层
-          return json({ code: 0, data: { tag_defs: await resolveTagDefs(next) } });
-        }
       }
     }
 

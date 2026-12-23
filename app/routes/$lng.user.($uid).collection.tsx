@@ -1,71 +1,60 @@
-import { json } from "~/utils/httputils";
-import { LoaderFunction, redirect } from "react-router";
-import { Link, useLoaderData } from "react-router";
-import { Button, Card } from "antd";
-import { useTranslation } from "react-i18next";
-import { useLocale } from "~/utils/i18n";
-import CollectionFolder, {
-  CollectionFolderItem,
-} from "~/components/CollectionFolder";
-import CollectionList from "~/components/CollectionList";
-import { authenticator } from "~/services/auth.server";
-import { collectionList } from "~/services/collection.server";
-import { UserAuth } from "~/services/user.server.ts";
+import type { LoaderFunctionArgs } from "react-router";
+import { redirect, useLoaderData, useRouteError } from "react-router";
 
-type LoaderData = {
-  user_id: string;
-  user: UserAuth;
-  self: boolean;
+import { ErrUser } from "~/code/user";
+import CollectionList from "~/components/CollectionList";
+import { ErrorView } from "~/components/layout/error-view";
+import { authenticator } from "~/services/auth.server";
+import {
+  collectionList,
+  type CollectionListResult,
+} from "~/services/collection.server";
+import { errNotFound } from "~/utils/errcode";
+import { json } from "~/utils/httputils";
+import { getLocale, useLocale } from "~/utils/i18n";
+import { buildLoginUrl } from "~/utils/return-to";
+
+export const handle = {
+  i18n: ["common", "user", "ui"],
 };
 
-export const loader: LoaderFunction = async ({ request, params }) => {
-  let uid = params["uid"];
+const OBJECT_ID_RE = /^[0-9a-fA-F]{24}$/;
+
+interface UserCollectionsData extends CollectionListResult {
+  self: boolean;
+}
+
+export async function loader({ request, params }: LoaderFunctionArgs) {
+  const locale = getLocale(request);
   const user = await authenticator.isAuthenticated(request);
+  const uid = params.uid || user?.id;
   if (!uid) {
-    uid = user?.id;
+    const url = new URL(request.url);
+    return redirect(buildLoginUrl(locale, `${url.pathname}${url.search}`));
   }
-  if (!uid) {
-    return redirect("/login");
+  if (!OBJECT_ID_RE.test(uid)) {
+    throw await errNotFound(request, ErrUser.UserNotExist);
   }
-  const self = uid == user?.id;
 
-  const data = await collectionList(request, {
-    user_id: uid,
-  });
+  const self = Boolean(user && user.id === uid);
+  const data = await collectionList(request, { user_id: uid });
 
-  return json({
-    user_id: uid,
-    user,
+  const payload: UserCollectionsData = {
     self,
     ...data,
-  });
-};
+  };
 
-export default function Collections() {
-  const loader = useLoaderData<LoaderData>();
-  const { user_id, user } = loader;
-  const { t } = useTranslation();
-  const uLocale = "/" + useLocale();
+  return json(payload);
+}
 
-  return (
-    <div className="flex flex-col gap-3">
-      {user && (!user_id || user.id == user_id) && (
-        <Card
-          style={{
-            marginBottom: "10px",
-          }}
-          bodyStyle={{
-            padding: "10px",
-          }}
-        >
-          <div className="flex flex-row-reverse">
-            <Link to={uLocale + "/create/collection"}>
-              <Button>{t("create_collection")}</Button>
-            </Link>
-          </div>
-        </Card>
-      )}
-      <CollectionList loader={loader as any} />
-    </div>
-  );
+export default function UserCollections() {
+  const data = useLoaderData<UserCollectionsData>();
+
+  return <CollectionList data={data} showCreateButton={data.self} />;
+}
+
+export function ErrorBoundary() {
+  const error = useRouteError();
+  const locale = useLocale();
+  return <ErrorView error={error} locale={locale} />;
 }

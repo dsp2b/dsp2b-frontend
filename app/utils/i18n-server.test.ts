@@ -31,3 +31,24 @@ test("i18nextServer.getLocale 优先使用 cookie，再回退 Accept-Language �
   const reqFallback = new Request("https://www.dsp2b.com/");
   assert.equal(await i18nextServer.getLocale(reqFallback), "en");
 });
+
+test("i18nextServer.getLocale 先跟随页面语言：请求地址，其次同站来源页面", async () => {
+  const locale = (url: string, referer?: string) =>
+    i18nextServer.getLocale(
+      new Request(url, {
+        headers: {
+          "Accept-Language": "zh-CN",
+          ...(referer ? { Referer: referer } : {}),
+        },
+      })
+    );
+  const site = "https://www.dsp2b.com";
+  assert.equal(await locale(`${site}/en/tools`), "en");
+  assert.equal(await locale(`${site}/en.data`), "en");
+  // 切换语言时来源页面还是旧语言，以请求地址为准
+  assert.equal(await locale(`${site}/en/tools`, `${site}/zh-CN/tools`), "en");
+  assert.equal(await locale(`${site}/web-api/auth`, `${site}/en/login`), "en");
+  assert.equal(await locale(`${site}/web-api/auth`, "https://evil.example/en/"), "zh-CN");
+  assert.equal(await locale(`${site}/web-api/auth`, "not a url"), "zh-CN");
+  assert.equal(await locale(`${site}/web-api/auth`), "zh-CN");
+});

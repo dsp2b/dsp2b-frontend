@@ -1,28 +1,249 @@
-@layer theme, base, antd, components, utilities;
 @import "tailwindcss";
+@import "tw-animate-css";
+
+/* 深色由 <html> 上的 .dark 决定 */
 @custom-variant dark (&:where(.dark, .dark *));
 
-body.dark {
-	background: #000;
+/* 手机断点与画稿一致：821px 起是桌面，控件 36px；以下 44px。
+   必须用 rem：其他断点是 rem，单位不同时 Tailwind 排不出先后，sm: 会盖过 md: */
+@theme {
+	--breakpoint-md: 51.3125rem;
 }
 
-.is-dragging {
-	pointer-events: none;
+/* 颜色只给统一的名字，页面和组件都不写具体色值 */
+@theme inline {
+	--font-body: "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei", "Noto Sans SC", system-ui, sans-serif;
+	--font-num: "DIN Alternate", "Bahnschrift", "DIN 2014", "Roboto Condensed", system-ui, sans-serif;
+	--font-heading: var(--font-body);
+
+	--color-background: var(--background);
+	--color-foreground: var(--foreground);
+	--color-card: var(--card);
+	--color-card-foreground: var(--card-foreground);
+	--color-popover: var(--popover);
+	--color-popover-foreground: var(--popover-foreground);
+	--color-primary: var(--primary);
+	--color-primary-hover: var(--primary-hover);
+	--color-primary-foreground: var(--primary-foreground);
+	--color-secondary: var(--secondary);
+	--color-secondary-foreground: var(--secondary-foreground);
+	--color-muted: var(--muted);
+	--color-muted-foreground: var(--muted-foreground);
+	--color-accent: var(--accent);
+	--color-accent-foreground: var(--accent-foreground);
+	--color-destructive: var(--destructive);
+	--color-border: var(--border);
+	--color-input: var(--input);
+	--color-ring: var(--ring);
+	--color-warning: var(--warning);
+	--color-success: var(--success);
+
+	--radius-sm: calc(var(--radius) * 0.6);
+	--radius-md: calc(var(--radius) * 0.8);
+	--radius-lg: var(--radius);
+	--radius-xl: calc(var(--radius) * 1.4);
+	--radius-2xl: calc(var(--radius) * 1.8);
+	--radius-3xl: calc(var(--radius) * 2.2);
+	--radius-4xl: calc(var(--radius) * 2.6);
 }
 
-.blueprint-description .ant-descriptions-header {
-	margin-bottom: 4px !important;
+/* 浅色与深色是同一组名字、同一色相；深色值取自 3D 预览工具 */
+:root {
+	--background: #E8EEF5;
+	--foreground: #13233A;
+	--card: #FFFFFF;
+	--card-foreground: #13233A;
+	--popover: #FFFFFF;
+	--popover-foreground: #13233A;
+	--primary: #0A69A3;
+	--primary-hover: #085C8F;
+	--primary-foreground: #FFFFFF;
+	--secondary: #D3E8F6;
+	--secondary-foreground: #13233A;
+	--muted: #DCE6F0;
+	--muted-foreground: #4D627B;
+	--accent: #D3E8F6;
+	--accent-foreground: #13233A;
+	--destructive: #B3372A;
+	--border: #C6D3E1;
+	--input: #90A5BC;
+	--ring: #0A69A3;
+	--warning: #8A5316;
+	--success: #1E7A4B;
+	color-scheme: light;
 }
 
-.blueprint-description .ant-descriptions-item {
-	padding-bottom: 4px !important;
+.dark {
+	--background: #0E1726;
+	--foreground: #DCE8F5;
+	--card: #121E30;
+	--card-foreground: #DCE8F5;
+	--popover: #121E30;
+	--popover-foreground: #DCE8F5;
+	--primary: #7FD8FF;
+	--primary-hover: #A3E2FF;
+	--primary-foreground: #06233A;
+	--secondary: #17344D;
+	--secondary-foreground: #DCE8F5;
+	--muted: #192940;
+	--muted-foreground: #93A8C0;
+	--accent: #17344D;
+	--accent-foreground: #DCE8F5;
+	--destructive: #FF8F82;
+	--border: #2A3F5C;
+	--input: #3B5578;
+	--ring: #7FD8FF;
+	--warning: #E3A263;
+	--success: #7FD9A8;
+	color-scheme: dark;
 }
 
-.ant-upload-list-item-container>div {
-	height: 100%;
+:root {
+	--radius: 0.5rem;
 }
 
-.blueprint-list .ant-col {
-	padding-left: 0 !important;
-	padding-right: 0 !important;
+@utility no-scrollbar {
+	-ms-overflow-style: none;
+	scrollbar-width: none;
+
+	&::-webkit-scrollbar {
+		display: none;
+	}
+}
+
+@layer base {
+	[data-slot],
+	[data-slot] *,
+	.ui-root,
+	.ui-root * {
+		@apply border-border outline-ring/50;
+	}
+
+	[data-slot],
+	.ui-root {
+		font-family: var(--font-body);
+		color-scheme: light;
+	}
+
+	.dark [data-slot],
+	.dark .ui-root {
+		color-scheme: dark;
+	}
+
+	.ui-root {
+		@apply bg-background text-foreground;
+	}
+
+	.ui-root button:not(:disabled),
+	.ui-root [role="button"]:not(:disabled) {
+		cursor: pointer;
+	}
+
+	/* 系统要求减少动态效果时不播放动画；留 0.01ms 是为了让动画结束事件照常触发 */
+	@media (prefers-reduced-motion: reduce) {
+		*,
+		::before,
+		::after {
+			animation-duration: 0.01ms !important;
+			animation-iteration-count: 1 !important;
+			transition-duration: 0.01ms !important;
+			scroll-behavior: auto !important;
+		}
+	}
+}
+
+/* sonner 把自己的字体写在层外，这里也只能写在层外才盖得住 */
+[data-sonner-toaster] {
+	font-family: var(--font-body);
+	color-scheme: light;
+}
+
+.dark [data-sonner-toaster] {
+	color-scheme: dark;
+}
+
+/* 页面有固定底栏时，手机上给页尾和轻提示让出位置（高度含安全区） */
+@media (width < 51.3125rem) {
+	body:has([data-bottom-bar]) [data-slot="site-footer"] {
+		padding-bottom: calc(4.5rem + env(safe-area-inset-bottom));
+	}
+
+	body:has([data-bottom-bar]) [data-sonner-toaster] {
+		--mobile-offset-bottom: calc(5.5rem + env(safe-area-inset-bottom)) !important;
+	}
+}
+
+/* 范围内搜索框有自己的清空按钮，不再显示浏览器自带的那个；顶栏的（combobox）保留 */
+input[type="search"]:not([role="combobox"])::-webkit-search-cancel-button {
+	display: none;
+}
+
+/* Markdown 正文：重置样式去掉了列表符号和链接颜色，在这里补回 */
+.viewer.markdown-body ul {
+	list-style: disc;
+}
+
+.viewer.markdown-body ol {
+	list-style: decimal;
+}
+
+/* 用户写的一级标题不能比页面标题还大 */
+.viewer.markdown-body h1 {
+	font-size: 1.3em;
+}
+
+.viewer.markdown-body h2 {
+	font-size: 1.2em;
+}
+
+.viewer.markdown-body h3 {
+	font-size: 1.1em;
+}
+
+.viewer.markdown-body a {
+	color: var(--primary);
+	text-decoration: underline;
+	text-underline-offset: 3px;
+}
+
+@layer components {
+	/* 屏外蓝图卡片跳过布局与绘制，保持固定近似高度避免滚动条抖动；
+	   留 4px 裁剪余量，否则封面描边和按钮焦点环会被卡片边界裁掉 */
+	.cv-auto-card {
+		content-visibility: auto;
+		overflow-clip-margin: 4px;
+		contain-intrinsic-size: auto 360px;
+	}
+
+	/* 手机单列布局首屏外的卡片同样跳过，桌面端前 6 张在首屏内不启用 */
+	@media (width < 51.3125rem) {
+		.cv-auto-card-mobile {
+			content-visibility: auto;
+			overflow-clip-margin: 4px;
+			contain-intrinsic-size: auto 360px;
+		}
+	}
+
+	/* 合成面板 112 个格子共用样式，减少首屏 HTML 中重复的长 class 串 */
+	.recipe-cell-empty {
+		@apply aspect-square w-full min-w-0 bg-foreground/85 dark:bg-muted/70;
+	}
+
+	.recipe-cell {
+		@apply relative flex aspect-square w-full min-w-0 items-center justify-center p-0.5 transition-colors outline-none bg-foreground hover:bg-foreground/80 dark:bg-muted dark:hover:bg-input focus-visible:z-20 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary-foreground dark:focus-visible:outline-foreground;
+	}
+
+	.recipe-cell-active {
+		@apply z-10 bg-primary ring-2 ring-inset ring-primary-foreground hover:bg-primary-hover dark:bg-primary/30 dark:ring-primary dark:hover:bg-primary/40;
+	}
+
+	/* 卡片复制按钮共用样式，与 Button(outline, sm) 外观一致，减少列表页 40 份重复长 class 与组件开销 */
+	.bp-copy-btn {
+		@apply ml-auto inline-flex h-8 max-md:h-11 shrink-0 items-center justify-center gap-1.5 rounded-[min(var(--radius-md),12px)] border border-input bg-transparent bg-clip-padding px-2.5 text-[0.8rem] font-medium whitespace-nowrap text-foreground transition-all outline-none select-none hover:border-primary hover:bg-muted hover:text-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 active:translate-y-px disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50 data-busy:cursor-wait data-busy:opacity-100! [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-3.5;
+	}
+
+	/* 物品图标底板（单页出现 150+ 次），抽为单类减小首屏 HTML */
+	.item-icon-box {
+		@apply inline-flex shrink-0 items-center justify-center overflow-hidden rounded-sm bg-foreground p-0.5 dark:bg-muted;
+	}
 }

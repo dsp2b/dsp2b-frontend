@@ -1,0 +1,21 @@
+{
+  "title": "Tools",
+  "preview_name": "Blueprint 3D preview",
+  "preview_desc": "Paste a blueprint code and look around before you place it.",
+  "preview_point_1": "Turn the real models around or look straight down",
+  "preview_point_2": "Inputs and outputs per minute, and which step falls short",
+  "preview_point_3": "Copy the edited code or save it as a file",
+  "preview_open": "Open 3D preview",
+  "preview_hint": "For blueprints on this site, use 3D preview on their page.",
+  "preview_image_alt": "Blueprint 3D preview",
+  "production_title": "Work out production",
+  "production_desc": "Start from a rate and work back to machines and inputs. Both are run by the community.",
+  "svlik_name": "Production calculator",
+  "svlik_desc": "Pick this for footprint and power use.",
+  "svlik_point_1": "Start from a rate or a machine count",
+  "dsp_calc_name": "Ratio calculator",
+  "dsp_calc_desc": "Pick this for mods or per-item recipes and proliferator modes.",
+  "dsp_calc_point_1": "Save strategies and target lists",
+  "game_version": "Uses game version {{version}}",
+  "opens_new_window": "(opens in a new window)"
+}

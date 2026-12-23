@@ -69,6 +69,16 @@ jobs:
         build-args: |
           BASEIMAGE=${{ env.BASEIMAGE }}/node:26-bookworm-slim
 
+    - name: Docker build and push cover-worker
+      uses: actions/build-push-action@v6
+      with:
+        push: true
+        file: deploy/docker/Dockerfile.cover-worker
+        tags: ${{ env.REGISTRY }}/${{ env.REPOSITORY }}:${{ env.ENV }}.${{ steps.vars.outputs.sha_short }}-cover-worker
+        context: .
+        build-args: |
+          BASEIMAGE=${{ env.BASEIMAGE }}/node:26-bookworm-slim
+
     - name: Set up kubeconfig
 #      uses: azure/k8s-set-context@v3
       uses: actions/k8s-set-context@v4
@@ -93,6 +103,7 @@ jobs:
         helm upgrade --install \
         --namespace $NAMESPACE $APP_NAME . -f values.yaml \
         --set image.tag=${{ env.ENV }}.${{ steps.vars.outputs.sha_short }} --set image.repository=$REGISTRY/$REPOSITORY \
+        --set coverWorker.image.tag=${{ env.ENV }}.${{ steps.vars.outputs.sha_short }}-cover-worker --set coverWorker.image.repository=$REGISTRY/$REPOSITORY \
         --set httpRoute.hostnames[0]=$DOMAIN \
         --set resources.requests.cpu=$RESOURCE_CPU \
         --set resources.requests.memory=$RESOURCE_MEMORY \

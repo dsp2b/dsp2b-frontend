@@ -1,6 +1,10 @@
 import type { LoaderFunctionArgs } from "react-router";
 import prisma from "~/db.server";
 import { allowedOrigin, isValidBlueprintId } from "~/utils/cors";
+import {
+  blueprintCodeCacheControl,
+  blueprintCodeVersion,
+} from "~/utils/copy-code";
 
 const corsHeaders = (request: Request) => {
   const headers: Record<string, string> = { Vary: "Origin" };
@@ -47,11 +51,13 @@ export const loader = async ({ request, params }: LoaderFunctionArgs) => {
   try {
     const blueprint = await prisma.blueprint.findUnique({
       where: { id },
-      select: { id: true, title: true, blueprint: true },
+      select: { id: true, title: true, blueprint: true, updatetime: true, status: true },
     });
-    if (!blueprint) {
+    if (!blueprint || blueprint.status !== 1) {
       return jsonResponse(request, { error: "not_found" }, 404);
     }
+    const requestedVersion = new URL(request.url).searchParams.get("v");
+    const currentVersion = blueprintCodeVersion(blueprint.updatetime);
     return jsonResponse(
       request,
       {
@@ -60,7 +66,12 @@ export const loader = async ({ request, params }: LoaderFunctionArgs) => {
         blueprint: blueprint.blueprint,
       },
       200,
-      { "Cache-Control": "public, max-age=300" }
+      {
+        "Cache-Control": blueprintCodeCacheControl(
+          requestedVersion,
+          currentVersion
+        ),
+      }
     );
   } catch (e) {
     console.error("open-api.blueprint.$id", e);

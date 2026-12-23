@@ -1,0 +1,28 @@
+ARG BASEIMAGE=node:26-bookworm-slim
+
+FROM ${BASEIMAGE}
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    openssl \
+    chromium \
+    fonts-noto-core \
+    fonts-noto-cjk \
+    libgbm1 \
+    libnss3 \
+    libatk-bridge2.0-0 \
+    libdrm2 \
+    libxkbcommon0 \
+    libxcomposite1 \
+    libxdamage1 \
+    libxfixes3 \
+    libxrandr2 \
+    libasound2 \
+    && rm -rf /var/lib/apt/lists/*
+
+ENV CHROMIUM_PATH=/usr/bin/chromium
+
+WORKDIR /www
+
+COPY . .
+
+CMD [ "node", "scripts/cover-worker.ts" ]

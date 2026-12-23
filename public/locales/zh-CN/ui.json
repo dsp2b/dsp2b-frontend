@@ -1,0 +1,14 @@
+{
+  "close": "关闭",
+  "previous": "上一页",
+  "next": "下一页",
+  "go_to_previous_page": "上一页",
+  "go_to_next_page": "下一页",
+  "more_pages": "更多页",
+  "pagination": "分页",
+  "loading": "加载中",
+  "notifications": "通知",
+  "close_toast": "关闭提示",
+  "clear": "清除",
+  "remove": "移除"
+}

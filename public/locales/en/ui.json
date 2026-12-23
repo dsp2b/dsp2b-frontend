@@ -1,0 +1,14 @@
+{
+  "close": "Close",
+  "previous": "Previous",
+  "next": "Next",
+  "go_to_previous_page": "Go to previous page",
+  "go_to_next_page": "Go to next page",
+  "more_pages": "More pages",
+  "pagination": "Pagination",
+  "loading": "Loading",
+  "notifications": "Notifications",
+  "close_toast": "Close notification",
+  "clear": "Clear",
+  "remove": "Remove"
+}

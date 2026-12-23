@@ -1,0 +1,6 @@
+{
+  "register_subject": "DSP2B Registration Verification Code",
+  "register_body": "Your registration verification code is: {{code}}\n\nThis code is valid for 30 minutes. If this was not you, please ignore this email.",
+  "reset_subject": "DSP2B Password Reset Code",
+  "reset_body": "You are resetting the password for account \"{{username}}\". Your verification code is: {{code}}\n\nThis code is valid for 30 minutes. If this was not you, please ignore this email."
+}

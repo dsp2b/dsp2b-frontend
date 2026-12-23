@@ -26,27 +26,22 @@ import { isHeihe as isHeiheStruct } from "./blueprint-heihe.ts";
 import { isXianshuByStack, type StackInfo } from "./blueprint-xianshu.ts";
 
 // icon 是图形标识（不是 emoji），前端按这个选 SVG；落库不存 icon，由 kind/key 推导
-export type TagIcon = "xianshu" | "yita_yiwu" | "heihe" | "tag";
+export type TagIcon = "xianshu" | "yita_yiwu" | "heihe" | "hundai" | "tag";
 
 export type TagDef = {
   key: string;
   name: string;
   color: string;
-  // antd 预设色名（只有系统标签有）：只读 Tag 用它，由 antd 按明暗算法配色
-  preset?: string;
   kind: "system" | "user";
   icon: TagIcon;
 };
 
-// 系统标签的固定定义。key 不能改（落库值）；name 是 zh-CN 文案，其它语言走 i18n key `tag_<key>`。
-// color 存真色值（不是 antd 预设名）：筛选行的 CheckableTag 是 style 直写背景色，预设名不生效。
-// preset 是 antd 预设色名，只读 Tag 用它——antd 按明暗算法自己调淡底/同色字，深色模式下不再刺眼。
+// 系统标签的固定定义。key 不能改（落库值）；name 是 zh-CN 文案；color 用于 tag_def 种子行。
 export const SYSTEM_TAGS: Record<string, TagDef> = {
   xianshu: {
     key: "xianshu",
     name: "仙术",
     color: "#722ed1",
-    preset: "purple",
     kind: "system",
     icon: "xianshu",
   },
@@ -54,7 +49,6 @@ export const SYSTEM_TAGS: Record<string, TagDef> = {
     key: "yita_yiwu",
     name: "一塔一物",
     color: "#2f54eb",
-    preset: "geekblue",
     kind: "system",
     icon: "yita_yiwu",
   },
@@ -62,9 +56,15 @@ export const SYSTEM_TAGS: Record<string, TagDef> = {
     key: "heihe",
     name: "黑盒",
     color: "#fa541c",
-    preset: "volcano",
     kind: "system",
     icon: "heihe",
+  },
+  hundai: {
+    key: "hundai",
+    name: "混带",
+    color: "#13c2c2",
+    kind: "system",
+    icon: "hundai",
   },
 };
 
@@ -75,12 +75,21 @@ const STATION_IDS = new Set([2103, 2104]);
 // 地基（纯装饰，不算生产建筑）
 const FOUNDATION_ID = 1131;
 
+export type SystemTagItem = {
+  item_id?: number;
+  role?: string | null;
+};
+
 export type SystemTagInput = {
   buildings: Pick<Building, "item_id" | "count" | "recipe_ids">[];
   title: string;
   description?: string | null;
   // 解析接口算的堆叠特征（可缺省：老数据没存）
   stack?: StackInfo | null;
+  // 解析接口算的物品分类（可缺省：老调用方不传时不判一塔一物）
+  items?: readonly SystemTagItem[] | null;
+  // Go 解析接口算的混带特征（可缺省）
+  mixed_belt?: boolean | null;
 };
 
 const XIANSHU_RE = /仙术/;
@@ -98,9 +107,19 @@ export const isXianshu = (input: Pick<SystemTagInput, "title" | "description" | 
 export const isHeihe = (input: Pick<SystemTagInput, "buildings">) =>
   isHeiheStruct({ buildings: input.buildings });
 
-// 一塔一物：恰好一个站，且除站以外还有别的建筑。
+// 一塔一物：恰好一个站、除站以外还有别的建筑，且恰好有一种主产物。
 // 注意 buildings 是解析接口的聚合格式（每种建筑一条，带 count），数个数要累加 count。
-export const isYitaYiwu = (input: Pick<SystemTagInput, "buildings">) => {
+// 老调用方未传 items 时不判一塔一物。
+export const isYitaYiwu = (input: Pick<SystemTagInput, "buildings" | "items">) => {
+  if (!input.items) return false;
+  let mainCount = 0;
+  for (const item of input.items) {
+    if (item.role === "main") {
+      mainCount += 1;
+    }
+  }
+  if (mainCount !== 1) return false;
+
   let stationCount = 0;
   let hasOther = false;
   for (const b of input.buildings) {
@@ -113,12 +132,17 @@ export const isYitaYiwu = (input: Pick<SystemTagInput, "buildings">) => {
   return stationCount === 1 && hasOther;
 };
 
+// 混带：识别结果直接来自 Go 解析接口的 mixed_belt
+export const isHundai = (input: Pick<SystemTagInput, "mixed_belt">) =>
+  input.mixed_belt === true;
+
 // 推断一张蓝图的全部系统标签 key，按固定顺序返回
 export const detectSystemTags = (input: SystemTagInput): string[] => {
   const set = new Set<string>();
   if (isXianshu(input)) set.add("xianshu");
   if (isYitaYiwu(input)) set.add("yita_yiwu");
   if (isHeihe(input)) set.add("heihe");
+  if (isHundai(input)) set.add("hundai");
   return SYSTEM_TAG_KEYS.filter((k) => set.has(k));
 };
 

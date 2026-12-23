@@ -1,11 +1,6 @@
 import React, { useRef } from "react";
-import type { LinksFunction } from "react-router";
-import githubCss from "~/styles/github-markdown-css.css?url";
 import { renderMarkdown } from "~/utils/markdown";
-
-export const markdownViewLinks: LinksFunction = () => [
-  { rel: "stylesheet", href: githubCss },
-];
+export { markdownViewLinks } from "./links";
 
 const MarkdownView: React.FC<{ id: string; content: string }> = ({
   content,

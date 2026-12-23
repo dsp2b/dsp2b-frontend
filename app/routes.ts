@@ -2,8 +2,12 @@ import { type RouteConfig, index, route } from "@react-router/dev/routes";
 
 export default [
   index("routes/_index.tsx"),
+  route("sitemap.xml", "routes/sitemap.xml.ts"),
+  route("robots.txt", "routes/robots.txt.ts"),
+  route("llms.txt", "routes/llms.txt.ts"),
   route("health", "routes/health.tsx"),
   route("upload", "routes/upload.tsx"),
+  route("web-api/auth", "routes/web-api.auth.ts"),
   route("web-api/blueprint", "routes/web-api.blueprint.ts"),
   route("web-api/blueprint/:id", "routes/web-api.blueprint.$id.ts"),
   route("web-api/collection/:id", "routes/web-api.collection.$id.ts"),
@@ -23,6 +27,7 @@ export default [
     route("create/collection/:id?", "routes/$lng.create.collection.$(id).tsx"),
     route("login", "routes/$lng.login.tsx"),
     route("register", "routes/$lng.register.tsx"),
+    route("reset", "routes/$lng.reset.tsx"),
     route("tools", "routes/$lng.tools.tsx"),
     route("user/edit", "routes/$lng.user.edit.tsx"),
     route("user/:uid?", "routes/$lng.user.($uid).tsx", [

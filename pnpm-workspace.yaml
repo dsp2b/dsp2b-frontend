@@ -4,5 +4,3 @@ allowBuilds:
   bcrypt: true
   esbuild: true
   prisma: true
-overrides:
-  "@ant-design/cssinjs": 2.1.2

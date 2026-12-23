@@ -15,6 +15,14 @@ export enum ErrUser {
   UserNotLogin,
   BindDiscord,
   BindQQ,
+  VerifyCodeRequired,
+  VerifyCodeInvalid,
+  VerifyCodeExpired,
+  VerifyCodeTooManyAttempts,
+  SendEmailFailed,
+  PasswordIsRequire,
+  LoginFailed,
+  VerifyCodeRetryAfter,
 }
 
 
@@ -29,6 +37,21 @@ export enum ErrBuleprint {
   CollectionCountLimit,
   UserTagTooMany,
   UserTagInvalid,
+  PicTypeInvalid,
+  PicTooLarge,
+  BlueprintCodeRequired,
+  BlueprintTooLarge,
+  PicKeyInvalid,
+  PurposeInvalid,
+  TraitInvalid,
+  ItemsTooMany,
+  ItemUnknown,
+  ItemRoleInvalid,
+  ItemRateInvalid,
+  ItemDuplicate,
+  ParseServiceUnavailable,
+  ConflictModified,
+  NoLayoutInvalid,
 }
 
 export enum ErrCollection {
