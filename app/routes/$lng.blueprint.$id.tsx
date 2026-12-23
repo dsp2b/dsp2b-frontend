@@ -33,7 +33,6 @@ import {
   PencilIcon,
   RefreshCwIcon,
   Share2Icon,
-  ThumbsUpIcon,
   Trash2Icon,
 } from "lucide-react";
 import { cn } from "cn";
@@ -52,6 +51,7 @@ import { Cover } from "~/components/Cover";
 import { ItemIcon } from "~/components/ItemIcon";
 import { ErrorView } from "~/components/layout/error-view";
 import { notify } from "~/components/layout/notify";
+import { LikeButton } from "~/components/LikeButton";
 import { markdownViewLinks } from "~/components/MarkdownView/links";
 import { StaticMarkdown } from "~/components/MarkdownView/StaticMarkdown";
 import { UserAvatar } from "~/components/UserAvatar";
@@ -93,6 +93,7 @@ import {
   shouldPrefetchCode,
 } from "~/utils/copy-code";
 import { renderMarkdown } from "~/utils/markdown.server";
+import { copyShareText } from "~/utils/share";
 import { layoutUrl } from "~/utils/storage.server";
 import { ossFileUrl } from "~/utils/utils.server";
 
@@ -607,103 +608,6 @@ function BlueprintDetail({ data }: { data: LoaderData }) {
   // 替换建筑和配方弹窗
   const [replaceOpen, setReplaceOpen] = useState(false);
 
-  // 点赞：乐观更新 + 串行同步，快速连点两次最终与显示状态一致
-  const [isLike, setIsLike] = useState(data.isLike);
-  const [likeCount, setLikeCount] = useState(data.likeCount);
-  const baseLikeCountRef = useRef(data.likeCount - (data.isLike ? 1 : 0));
-  const confirmedLikeRef = useRef(data.isLike);
-  const desiredLikeRef = useRef(data.isLike);
-  const likeFlushingRef = useRef(false);
-
-  useEffect(() => {
-    if (!likeFlushingRef.current) {
-      baseLikeCountRef.current = data.likeCount - (data.isLike ? 1 : 0);
-      confirmedLikeRef.current = data.isLike;
-      desiredLikeRef.current = data.isLike;
-      setIsLike(data.isLike);
-      setLikeCount(data.likeCount);
-    }
-  }, [data.blueprint.id, data.isLike, data.likeCount]);
-
-  const flushLikeQueue = useCallback(async () => {
-    if (likeFlushingRef.current) return;
-    likeFlushingRef.current = true;
-    try {
-      while (desiredLikeRef.current !== confirmedLikeRef.current) {
-        const target = desiredLikeRef.current;
-        try {
-          const resp = await fetch(
-            `/web-api/blueprint/${encodeURIComponent(bp.id)}`,
-            {
-              method: "POST",
-              credentials: "same-origin",
-              headers: {
-                "Content-Type": "application/json",
-                Accept: "application/json",
-              },
-              body: JSON.stringify({ action: "like", like: target }),
-            }
-          );
-          let body: { code?: number; msg?: string } | null = null;
-          try {
-            body = (await resp.json()) as { code?: number; msg?: string };
-          } catch {
-            body = null;
-          }
-          if (!resp.ok || (body && body.code !== undefined && body.code !== 0)) {
-            desiredLikeRef.current = confirmedLikeRef.current;
-            setIsLike(confirmedLikeRef.current);
-            setLikeCount(
-              baseLikeCountRef.current + (confirmedLikeRef.current ? 1 : 0)
-            );
-            notify.error(body?.msg || t("like_failed"));
-            break;
-          }
-          confirmedLikeRef.current = target;
-        } catch {
-          desiredLikeRef.current = confirmedLikeRef.current;
-          setIsLike(confirmedLikeRef.current);
-          setLikeCount(
-            baseLikeCountRef.current + (confirmedLikeRef.current ? 1 : 0)
-          );
-          notify.error(t("like_failed"));
-          break;
-        }
-      }
-    } finally {
-      likeFlushingRef.current = false;
-    }
-  }, [bp.id, t]);
-
-  const applyLikeTarget = useCallback(
-    (target: boolean) => {
-      desiredLikeRef.current = target;
-      setIsLike(target);
-      setLikeCount(baseLikeCountRef.current + (target ? 1 : 0));
-      void flushLikeQueue();
-    },
-    [flushLikeQueue]
-  );
-
-  const handleLikeClick = () => {
-    if (!user) {
-      requireLogin(
-        { kind: "detail_like", payload: { blueprintId: bp.id } },
-        { preset: "like" }
-      );
-      return;
-    }
-    applyLikeTarget(!desiredLikeRef.current);
-  };
-
-  // 登录后继续点赞：若该账号已经点过赞，保持已赞状态不被取消
-  usePendingAction<{ blueprintId?: string }>("detail_like", (payload) => {
-    if (payload?.blueprintId !== bp.id) return;
-    if (!confirmedLikeRef.current) {
-      applyLikeTarget(true);
-    }
-  });
-
   // 收藏弹窗与状态
   const [isCollect, setIsCollect] = useState(data.isCollect);
   const [prevCollectKey, setPrevCollectKey] = useState(
@@ -906,33 +810,8 @@ function BlueprintDetail({ data }: { data: LoaderData }) {
     }
   };
 
-  // 分享
   const handleShare = async () => {
-    const url =
-      typeof window !== "undefined" ? window.location.href : data.shareUrl;
-    const text = `${bp.title}\n${url}`;
-    let ok = false;
-    if (
-      typeof navigator !== "undefined" &&
-      navigator.clipboard &&
-      typeof navigator.clipboard.writeText === "function"
-    ) {
-      try {
-        await navigator.clipboard.writeText(text);
-        ok = true;
-      } catch {
-        ok = false;
-      }
-    }
-    if (!ok) {
-      try {
-        const { default: copyFallback } = await import("copy-to-clipboard");
-        ok = Boolean(copyFallback(text));
-      } catch {
-        ok = false;
-      }
-    }
-    if (ok) {
+    if (await copyShareText(bp.title, window.location.href)) {
       notify.success(t("share_copied"));
     } else {
       notify.error(t("share_failed"));
@@ -1205,26 +1084,13 @@ function BlueprintDetail({ data }: { data: LoaderData }) {
             </Button>
 
             <div className="grid grid-cols-3 gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                aria-pressed={isLike}
-                aria-label={isLike ? t("liked") : t("like")}
-                onClick={handleLikeClick}
-                className={cn(
-                  "px-2",
-                  isLike && "border-primary bg-primary/15 text-primary"
-                )}
-              >
-                <ThumbsUpIcon
-                  data-icon="inline-start"
-                  className={cn(isLike && "fill-current")}
-                  aria-hidden="true"
-                />
-                <span className="font-[family-name:var(--font-num)] font-bold tabular-nums">
-                  {formatCount(likeCount, locale)}
-                </span>
-              </Button>
+              <LikeButton
+                key={bp.id}
+                kind="blueprint"
+                id={bp.id}
+                liked={data.isLike}
+                count={data.likeCount}
+              />
 
               <Button
                 type="button"

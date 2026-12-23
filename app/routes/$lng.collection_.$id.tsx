@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import type {
   LinksFunction,
   LoaderFunctionArgs,
@@ -17,16 +17,14 @@ import {
   Lock,
   Pencil,
   Share2,
-  ThumbsUp,
 } from "lucide-react";
 import type { Prisma } from "@prisma/client";
-import { cn } from "cn";
 
 import { ErrCollection } from "~/code/user";
-import { usePendingAction, useRequireLogin } from "~/components/auth";
 import { BlueprintResults } from "~/components/BlueprintList";
 import { ErrorView } from "~/components/layout/error-view";
 import { notify } from "~/components/layout/notify";
+import { LikeButton } from "~/components/LikeButton";
 import { markdownViewLinks } from "~/components/MarkdownView/links";
 import { StaticMarkdown } from "~/components/MarkdownView/StaticMarkdown";
 import { ScopedFilters } from "~/components/ScopedFilters";
@@ -34,7 +32,6 @@ import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { Spinner } from "~/components/ui/spinner";
 import { UserAvatar } from "~/components/UserAvatar";
-import { UserContext } from "~/context-manager";
 import prisma from "~/db.server";
 import i18next from "~/i18next.server";
 import { authenticator } from "~/services/auth.server";
@@ -59,6 +56,7 @@ import {
   type ListSort,
 } from "~/utils/list-query";
 import { renderMarkdown } from "~/utils/markdown.server";
+import { copyShareText } from "~/utils/share";
 import { packageUrl } from "~/utils/storage.server";
 import { ossFileUrl } from "~/utils/utils.server";
 import {
@@ -296,8 +294,6 @@ export default function CollectionDetail() {
   const { t } = useTranslation("collection");
   const locale = useLocale();
   const navigate = useNavigate();
-  const { user } = useContext(UserContext);
-  const requireLogin = useRequireLogin();
 
   const col = data.collection;
 
@@ -314,139 +310,13 @@ export default function CollectionDetail() {
     setPrevSort(data.listData.query.sort);
   }
 
-  // 点赞状态：串行发送最终目标值，避免连续点击乱序
-  const [isLike, setIsLike] = useState(data.isLike);
-  const [likeCount, setLikeCount] = useState(data.likeCount);
-  const [prevLikeKey, setPrevLikeKey] = useState(
-    `${col.id}:${data.isLike}:${data.likeCount}`
-  );
-  const likeKey = `${col.id}:${data.isLike}:${data.likeCount}`;
-  if (prevLikeKey !== likeKey) {
-    setPrevLikeKey(likeKey);
-    setIsLike(data.isLike);
-    setLikeCount(data.likeCount);
-  }
-  const confirmedLikeRef = useRef(data.isLike);
-  const desiredLikeRef = useRef(data.isLike);
-  const baseLikeCountRef = useRef(data.likeCount - (data.isLike ? 1 : 0));
-  const likeFlushingRef = useRef(false);
-
-  useEffect(() => {
-    confirmedLikeRef.current = data.isLike;
-    desiredLikeRef.current = data.isLike;
-    baseLikeCountRef.current = data.likeCount - (data.isLike ? 1 : 0);
-  }, [col.id, data.isLike, data.likeCount]);
-
-  const flushLikeQueue = useCallback(async () => {
-    if (likeFlushingRef.current) return;
-    likeFlushingRef.current = true;
-    try {
-      while (desiredLikeRef.current !== confirmedLikeRef.current) {
-        const target = desiredLikeRef.current;
-        try {
-          const resp = await fetch(
-            `/web-api/collection/${encodeURIComponent(col.id)}`,
-            {
-              method: "POST",
-              credentials: "same-origin",
-              headers: {
-                "Content-Type": "application/json",
-                Accept: "application/json",
-              },
-              body: JSON.stringify({ action: "like", like: target }),
-            }
-          );
-          let body: { code?: number; msg?: string } | null = null;
-          try {
-            body = (await resp.json()) as { code?: number; msg?: string };
-          } catch {
-            body = null;
-          }
-          if (!resp.ok || (body && body.code !== undefined && body.code !== 0)) {
-            desiredLikeRef.current = confirmedLikeRef.current;
-            setIsLike(confirmedLikeRef.current);
-            setLikeCount(
-              baseLikeCountRef.current + (confirmedLikeRef.current ? 1 : 0)
-            );
-            notify.error(body?.msg || t("like_failed"));
-            break;
-          }
-          confirmedLikeRef.current = target;
-        } catch {
-          desiredLikeRef.current = confirmedLikeRef.current;
-          setIsLike(confirmedLikeRef.current);
-          setLikeCount(
-            baseLikeCountRef.current + (confirmedLikeRef.current ? 1 : 0)
-          );
-          notify.error(t("like_failed"));
-          break;
-        }
-      }
-    } finally {
-      likeFlushingRef.current = false;
+  const handleShare = async () => {
+    const url = data.href.startsWith("http") ? data.href : window.location.href;
+    if (await copyShareText(col.title, url)) {
+      notify.success(t("share_copied"));
+    } else {
+      notify.error(t("share_copy_failed"));
     }
-  }, [col.id, t]);
-
-  const applyLikeTarget = useCallback(
-    (target: boolean) => {
-      desiredLikeRef.current = target;
-      setIsLike(target);
-      setLikeCount(baseLikeCountRef.current + (target ? 1 : 0));
-      void flushLikeQueue();
-    },
-    [flushLikeQueue]
-  );
-
-  const handleLikeClick = () => {
-    if (!user) {
-      requireLogin(
-        { kind: "collection_like", payload: { collectionId: col.id } },
-        { preset: "like" }
-      );
-      return;
-    }
-    applyLikeTarget(!desiredLikeRef.current);
-  };
-
-  // 登录后继续点赞：若该账号已经点过赞，保持已赞状态不被取消
-  usePendingAction<{ collectionId?: string }>("collection_like", (payload) => {
-    if (payload?.collectionId !== col.id) return;
-    if (!confirmedLikeRef.current) {
-      applyLikeTarget(true);
-    }
-  });
-
-  const handleShare = () => {
-    const shareUrl =
-      data.href.startsWith("http")
-        ? data.href
-        : typeof window !== "undefined"
-          ? window.location.href
-          : data.href;
-    const text = `${col.title}\n${shareUrl}`;
-    const copyAsync = async () => {
-      if (
-        typeof navigator !== "undefined" &&
-        navigator.clipboard &&
-        typeof navigator.clipboard.writeText === "function"
-      ) {
-        try {
-          await navigator.clipboard.writeText(text);
-          return true;
-        } catch {
-          // 回退到 copy-to-clipboard
-        }
-      }
-      const { default: copyFallback } = await import("copy-to-clipboard");
-      return Boolean(copyFallback(text));
-    };
-    void copyAsync().then((ok) => {
-      if (ok) {
-        notify.success(t("share_copied"));
-      } else {
-        notify.error(t("share_copy_failed"));
-      }
-    });
   };
 
   const handleQueryChange = (
@@ -555,31 +425,18 @@ export default function CollectionDetail() {
             </div>
 
             <div className="flex flex-wrap gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                aria-pressed={isLike}
-                aria-label={isLike ? t("liked") : t("like")}
-                onClick={handleLikeClick}
-                className={cn(
-                  "min-h-11 flex-1 gap-1.5 md:min-h-9",
-                  isLike &&
-                    "border-primary bg-secondary text-secondary-foreground hover:bg-secondary/80"
-                )}
-              >
-                <ThumbsUp
-                  className={cn("size-4", isLike && "fill-current")}
-                  aria-hidden="true"
-                />
-                <span className="font-[family-name:var(--font-num)] tabular-nums">
-                  {formatCount(likeCount, locale)}
-                </span>
-              </Button>
+              <LikeButton
+                key={col.id}
+                kind="collection"
+                id={col.id}
+                liked={data.isLike}
+                count={data.likeCount}
+              />
 
               <Button
                 type="button"
                 variant="outline"
-                onClick={handleShare}
+                onClick={() => void handleShare()}
                 className="min-h-11 flex-1 gap-1.5 md:min-h-9"
               >
                 <Share2 className="size-4" aria-hidden="true" />
