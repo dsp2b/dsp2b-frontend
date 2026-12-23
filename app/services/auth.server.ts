@@ -11,6 +11,7 @@ import { emailLookupCandidates } from "~/utils/account-input";
 import { isSessionValid, oauthEmailToStore } from "~/utils/session-policy";
 import {
   discordOAuth,
+  isOAuthId,
   qqOAuth,
 } from "~/utils/oauth/providers.server";
 
@@ -159,6 +160,10 @@ export async function oauthVerify(
     photo?: string;
   }
 ): Promise<UserAuth> {
+  // 不管哪个登录方式、调用方有没有校验，空标识都不能拿去查库
+  if (!isOAuthId(openid)) {
+    throw new AuthorizationError("Missing openid");
+  }
   const loginUser = await authenticator.isAuthenticated(request);
   if (loginUser) {
     // 登录用户绑定

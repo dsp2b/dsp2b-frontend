@@ -19,6 +19,12 @@ export interface OAuthProviderConfig {
   fetchProfile: (accessToken: string, clientID: string) => Promise<OAuthProfile>;
 }
 
+// 第三方偶尔返回 200 但没有用户标识。这个值拿去查库时，undefined 会让 Prisma 忽略条件、
+// 匹配到别人的账号，所以必须是非空字符串
+export function isOAuthId(id: unknown): id is string {
+  return typeof id === "string" && id.trim().length > 0;
+}
+
 export function buildAuthorizationURL(
   config: Pick<OAuthProviderConfig, "authorizationURL" | "clientID" | "callbackURL" | "scope">,
   state: string
@@ -83,13 +89,16 @@ export const discordOAuth: OAuthProviderConfig = {
       throw new Error(`Discord profile fetch failed: ${resp.status}`);
     }
     const data = (await resp.json()) as {
-      id: string;
+      id?: unknown;
       username?: string;
       global_name?: string;
       email?: string;
       verified?: boolean;
       avatar?: string;
     };
+    if (!isOAuthId(data.id)) {
+      throw new Error("Discord profile missing id");
+    }
     return {
       id: data.id,
       displayName: data.global_name || data.username,
@@ -125,7 +134,10 @@ export const qqOAuth: OAuthProviderConfig = {
     if (!response.ok) {
       throw new Error(`QQ openid fetch failed: ${response.status}`);
     }
-    const { openid } = (await response.json()) as { openid: string };
+    const { openid } = (await response.json()) as { openid?: unknown };
+    if (!isOAuthId(openid)) {
+      throw new Error("QQ response missing openid");
+    }
     response = await fetch(
       "https://graph.qq.com/user/get_user_info?access_token=" +
         encodeURIComponent(accessToken) +
