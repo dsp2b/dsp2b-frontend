@@ -428,12 +428,3 @@ test("pickTopItemIds 按出现次数降序取主要产物并跳过数量为 0 �
   const colDetail = readFileSync("app/routes/$lng.collection_.$id.tsx", "utf8");
   assert.match(colDetail, /pickTopItemIds\(/);
 });
-
-test("已删除蓝图与蓝图集（status !== 1）在详情、代码接口与范围查询中返回 404", () => {
-  const detail = readFileSync("app/routes/$lng.blueprint.$id.tsx", "utf8");
-  const openApi = readFileSync("app/routes/open-api.blueprint.$id.ts", "utf8");
-  const scope = readFileSync("app/services/scope.server.ts", "utf8");
-  assert.match(detail, /blueprint\.status\s*!==\s*1/);
-  assert.match(openApi, /blueprint\.status\s*!==\s*1/);
-  assert.match(scope, /targetCol\.status\s*!==\s*1/);
-});

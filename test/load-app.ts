@@ -9,6 +9,8 @@ export const SKIP_WITHOUT_DB = !TEST_DB_URL && "未设置 DSP2B_TEST_DATABASE_UR
 
 export type App = {
   load: <T = any>(file: string) => Promise<T>;
+  /** 到目前为止真正执行过的 app 模块；懒加载、还没用到的不在内 */
+  loaded: () => string[];
   close: () => Promise<void>;
 };
 
@@ -28,6 +30,16 @@ export async function loadApp(): Promise<App> {
   });
   return {
     load: (file) => server.ssrLoadModule(`/app/${file}`) as Promise<any>,
+    loaded: () => {
+      const root = `${server.config.root}/app/`;
+      const files = new Set<string>();
+      for (const node of server.environments.ssr.moduleGraph.idToModuleMap.values()) {
+        if (node.file?.startsWith(root) && node.transformResult) {
+          files.add(node.file.slice(root.length));
+        }
+      }
+      return [...files].sort();
+    },
     close: () => server.close(),
   };
 }

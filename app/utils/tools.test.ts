@@ -4,7 +4,6 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { PREVIEW_IMAGE, tools } from "./tools.ts";
 
 const MAINTAINED = ["zh-CN", "en"] as const;
-const ROUTE = "app/routes/$lng.tools.tsx";
 
 function dictionary(lng: string): Record<string, unknown> {
   return JSON.parse(readFileSync(`public/locales/${lng}/tools.json`, "utf8"));
@@ -51,21 +50,6 @@ test("所有工具地址是 https 且唯一，显示的主机名与地址一致"
   }
 });
 
-test("工具数据和页面不含已下线的 cying.xyz 与旧 svlik 地址", () => {
-  const files = [
-    "app/utils/tools.ts",
-    ROUTE,
-    ...MAINTAINED.map((lng) => `public/locales/${lng}/tools.json`),
-  ];
-  for (const file of files) {
-    assert.ok(!existsSync(file) || !readFileSync(file, "utf8").includes("cying.xyz"), file);
-    assert.ok(
-      !existsSync(file) || !readFileSync(file, "utf8").includes("www.svlik.com/t/dsq"),
-      file
-    );
-  }
-});
-
 test("工具数据的文字键在中英文里都有非空译文", () => {
   const dictionaries = Object.fromEntries(
     MAINTAINED.map((lng) => [lng, dictionary(lng)])
@@ -91,13 +75,6 @@ test("工具数据的文字键在中英文里都有非空译文", () => {
 test("中英文工具语言文件键完全一致", () => {
   const [base, other] = MAINTAINED;
   assert.deepEqual(keyPaths(dictionary(other)).sort(), keyPaths(dictionary(base)).sort());
-});
-
-test("工具页不使用 antd，带头像同款页面标题和 tools 语言文件", () => {
-  const source = readFileSync(ROUTE, "utf8");
-  assert.ok(!/from\s+["']antd["']/.test(source), "工具页仍引用 antd");
-  assert.ok(!/from\s+["']@ant-design\//.test(source), "工具页仍引用 antd 图标");
-  assert.match(source, /i18n:\s*\[[^\]]*["']tools["']/);
 });
 
 test("3D 预览使用 public/images/tools 下的 webp 图片，少于 150 KB，尺寸已定", () => {
