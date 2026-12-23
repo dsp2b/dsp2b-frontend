@@ -1494,6 +1494,15 @@ function BlueprintDetail({ data }: { data: LoaderData }) {
                         <CheckIcon data-icon="inline-start" aria-hidden="true" />
                         {t("code_select_all")}
                       </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        busy={copying}
+                        onClick={() => void handleCopy()}
+                      >
+                        {!copying && <CopyIcon data-icon="inline-start" aria-hidden="true" />}
+                        {t("code_copy")}
+                      </Button>
                     </div>
                   </div>
                 ) : null}

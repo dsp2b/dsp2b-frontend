@@ -116,5 +116,6 @@
   "code_load_failed": "Could not load blueprint code. Try again.",
   "code_retry": "Retry",
   "code_select_all": "Select all",
+  "code_copy": "Copy",
   "network_error": "Request failed. Check your connection and try again."
 }

@@ -116,5 +116,6 @@
   "code_load_failed": "加载蓝图代码失败，请重试",
   "code_retry": "重试",
   "code_select_all": "全选",
+  "code_copy": "复制",
   "network_error": "网络请求失败，请稍后重试。"
 }
