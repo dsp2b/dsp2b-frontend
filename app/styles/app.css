@@ -246,6 +246,14 @@ input[type="search"]:not([role="combobox"])::-webkit-search-cancel-button {
 		@apply inline-flex h-8 max-md:h-11 shrink-0 items-center justify-center gap-1.5 rounded-[min(var(--radius-md),12px)] border border-input bg-transparent bg-clip-padding px-2.5 text-[0.8rem] font-medium whitespace-nowrap text-foreground transition-all outline-none select-none hover:border-primary hover:bg-muted hover:text-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 active:translate-y-px disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50 data-busy:cursor-wait data-busy:opacity-100! [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-3.5;
 	}
 
+	/* 翻页等待时旧内容变淡；很快就返回的不闪 */
+	.paging-content {
+		@apply transition-opacity duration-200;
+	}
+	.paging-content[aria-busy="true"] {
+		@apply opacity-50 delay-100;
+	}
+
 	/* 卡片点赞按钮：手机上点按区域不小于 44px */
 	.bp-like-btn {
 		@apply ml-auto inline-flex h-8 max-md:h-11 max-md:min-w-11 shrink-0 cursor-pointer items-center justify-center gap-1 rounded-md px-2 text-xs text-muted-foreground transition-colors outline-none select-none hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 aria-pressed:text-primary;

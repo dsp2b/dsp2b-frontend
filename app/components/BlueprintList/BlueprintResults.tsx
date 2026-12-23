@@ -39,6 +39,7 @@ import {
   PaginationItem,
 } from "~/components/ui/pagination";
 import { Skeleton } from "~/components/ui/skeleton";
+import { Spinner } from "~/components/ui/spinner";
 import { ToggleGroup, ToggleGroupItem } from "~/components/ui/toggle-group";
 
 const LazySortSelectMenu = lazy(() =>
@@ -51,6 +52,7 @@ function preloadSortSelect() {
 import { formatCount } from "~/utils/card-summary";
 import { useLocale } from "~/utils/i18n";
 import { itemName } from "~/utils/item-name";
+import { pagingTarget } from "~/utils/paging-target";
 import {
   defaultSortForScope,
   toSearch,
@@ -165,10 +167,15 @@ export function BlueprintResults({
 
   const { query, list, total, currentPage, totalPages } = data;
   // 只有列表自己换条件或翻页时显示占位；点进详情等其他页面时保持原样
-  const { pathname } = useLocation();
-  const isLoading =
+  const { pathname, search } = useLocation();
+  const isNavigating =
     navigation.state === "loading" &&
     navigation.location.pathname === pathname;
+  // 翻页时保留原来的卡片和页码，网络慢也看得出点中了哪一页，还能改点别的页
+  const turningTo = isNavigating
+    ? pagingTarget(search, navigation.location.search)
+    : null;
+  const isLoading = isNavigating && turningTo === null;
   const selectedItem = query.items[0] ?? null;
 
   const hasFilters =
@@ -509,9 +516,14 @@ export function BlueprintResults({
           </EmptyContent>
         </Empty>
       ) : query.view === "compare" ? (
-        <BlueprintCompareTable list={list} selectedItem={selectedItem} />
+        <div aria-busy={turningTo !== null} className="paging-content">
+          <BlueprintCompareTable list={list} selectedItem={selectedItem} />
+        </div>
       ) : (
-        <div className={CARD_GRID}>
+        <div
+          aria-busy={turningTo !== null}
+          className={`${CARD_GRID} paging-content`}
+        >
           {list.slice(0, 4).map((bp, idx) => (
             <BlueprintCard
               key={bp.id}
@@ -567,6 +579,7 @@ export function BlueprintResults({
                   className="gap-1 pl-2 pr-2.5"
                   render={
                     <Link
+                      prefetch="intent"
                       to={{
                         search: toSearch({ ...query, page: prevPage }, scope),
                       }}
@@ -604,6 +617,8 @@ export function BlueprintResults({
                     className="font-[family-name:var(--font-num)] font-bold tabular-nums"
                     render={
                       <Link
+                        prefetch="intent"
+                        aria-label={String(entry)}
                         to={{
                           search: toSearch({ ...query, page: entry }, scope),
                         }}
@@ -613,7 +628,11 @@ export function BlueprintResults({
                       />
                     }
                   >
-                    {entry}
+                    {entry === turningTo ? (
+                      <Spinner aria-hidden="true" />
+                    ) : (
+                      entry
+                    )}
                   </Button>
                 </PaginationItem>
               )
@@ -628,6 +647,7 @@ export function BlueprintResults({
                   className="gap-1 pl-2.5 pr-2"
                   render={
                     <Link
+                      prefetch="intent"
                       to={{
                         search: toSearch({ ...query, page: nextPage }, scope),
                       }}

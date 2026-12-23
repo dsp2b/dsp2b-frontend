@@ -42,6 +42,7 @@ import {
   PaginationItem,
 } from "~/components/ui/pagination";
 import { Skeleton } from "~/components/ui/skeleton";
+import { Spinner } from "~/components/ui/spinner";
 import { Switch } from "~/components/ui/switch";
 import type {
   CollectionCoverPreview,
@@ -51,6 +52,7 @@ import type {
 } from "~/services/collection.server";
 import { formatCount } from "~/utils/card-summary";
 import { useLocale } from "~/utils/i18n";
+import { pagingTarget } from "~/utils/paging-target";
 
 const LazyCollectionSortSelectMenu = lazy(() =>
   import("./CollectionSortSelect").then((m) => ({
@@ -346,9 +348,14 @@ export default function CollectionList({
   const rootSwitchId = useId();
   const [sortActivated, setSortActivated] = useState(false);
 
-  const isLoading =
+  const isNavigating =
     navigation.state === "loading" &&
     navigation.location.pathname === location.pathname;
+  // 翻页时保留原来的卡片和页码，换条件才换成占位
+  const turningTo = isNavigating
+    ? pagingTarget(location.search, navigation.location.search)
+    : null;
+  const isLoading = isNavigating && turningTo === null;
 
   // 搜索框草稿，避免正在输入时被自己提交回来的旧值覆盖
   const [draft, setDraft] = useState(data.keyword);
@@ -683,7 +690,8 @@ export default function CollectionList({
       ) : (
         <div
           data-slot="collection-grid"
-          className="grid grid-cols-1 gap-x-6 gap-y-8 md:grid-cols-2 min-[75rem]:grid-cols-3"
+          aria-busy={turningTo !== null}
+          className="paging-content grid grid-cols-1 gap-x-6 gap-y-8 md:grid-cols-2 min-[75rem]:grid-cols-3"
         >
           {data.list.map((item, idx) => (
             <CollectionCard
@@ -715,6 +723,7 @@ export default function CollectionList({
                   className="gap-1 pl-2"
                   render={
                     <Link
+                      prefetch="intent"
                       to={{
                         search: buildSearch(location.search, {
                           page: prevPage <= 1 ? null : prevPage,
@@ -757,6 +766,8 @@ export default function CollectionList({
                     )}
                     render={
                       <Link
+                        prefetch="intent"
+                        aria-label={String(p)}
                         aria-current={p === data.currentPage ? "page" : undefined}
                         to={{
                           search: buildSearch(location.search, {
@@ -766,7 +777,7 @@ export default function CollectionList({
                       />
                     }
                   >
-                    {p}
+                    {p === turningTo ? <Spinner aria-hidden="true" /> : p}
                   </Button>
                 </PaginationItem>
               )
@@ -781,6 +792,7 @@ export default function CollectionList({
                   className="gap-1 pr-2"
                   render={
                     <Link
+                      prefetch="intent"
                       to={{
                         search: buildSearch(location.search, {
                           page: nextPage,
