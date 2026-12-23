@@ -212,8 +212,8 @@ export async function collectionList(
 
   const orderBy: Prisma.collectionOrderByWithRelationInput[] =
     sort === "like"
-      ? [{ collection_like: { _count: "desc" } }, { createtime: "desc" }]
-      : [{ createtime: "desc" }];
+      ? [{ collection_like: { _count: "desc" } }, { createtime: "desc" }, { id: "desc" }]
+      : [{ createtime: "desc" }, { id: "desc" }];
 
   const total = await prisma.collection.count({ where });
   const totalPages = Math.max(1, Math.ceil(total / COLLECTION_PAGE_SIZE));

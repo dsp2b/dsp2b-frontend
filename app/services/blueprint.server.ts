@@ -295,22 +295,24 @@ type SelectedBlueprint = Prisma.blueprintGetPayload<{
 function orderByForSort(
   sort: ListQuery["sort"]
 ): Prisma.blueprintOrderByWithRelationInput[] {
+  // 批量导入的蓝图创建时间常在同一秒，再按 id 排，翻页时才不会重复或漏掉
+  const newest: Prisma.blueprintOrderByWithRelationInput[] = [
+    { createtime: "desc" },
+    { id: "desc" },
+  ];
   switch (sort) {
     case "like":
-      return [{ blueprint_like: { _count: "desc" } }, { createtime: "desc" }];
+      return [{ blueprint_like: { _count: "desc" } }, ...newest];
     case "copy":
-      return [{ copy_count: "desc" }, { createtime: "desc" }];
+      return [{ copy_count: "desc" }, ...newest];
     case "collection":
-      return [
-        { blueprint_collection: { _count: "desc" } },
-        { createtime: "desc" },
-      ];
+      return [{ blueprint_collection: { _count: "desc" } }, ...newest];
     case "title":
-      return [{ title: "asc" }, { createtime: "desc" }];
+      return [{ title: "asc" }, ...newest];
     case "latest_update":
-      return [{ updatetime: "desc" }, { createtime: "desc" }];
+      return [{ updatetime: "desc" }, ...newest];
     default:
-      return [{ createtime: "desc" }];
+      return newest;
   }
 }
 

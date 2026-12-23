@@ -132,7 +132,7 @@ model blueprint {
 
   @@index([user_id])
   @@index([title])
-  @@index([createtime])
+  @@index([createtime, id])
   @@index([updatetime])
   @@index([copy_count])
   @@index([tags_id])

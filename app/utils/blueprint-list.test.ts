@@ -13,11 +13,12 @@ test("蓝图列表查询（真实 MongoDB）", { skip: SKIP_WITHOUT_DB }, async 
   });
   const { queryBlueprintPage } = await app.load("services/blueprint.server.ts");
   const author = await seed.user();
-  const list = async (search: string) =>
+  const list = async (search: string, pageSize?: number) =>
     (
       await queryBlueprintPage({
         where: { user_id: author.id },
         query: parseListQuery(search, "user"),
+        pageSize,
       })
     ).list as { id: string; title: string; updatetime: string }[];
 
@@ -39,10 +40,27 @@ test("蓝图列表查询（真实 MongoDB）", { skip: SKIP_WITHOUT_DB }, async 
     assert.deepEqual(new Set(titles.slice(3)), new Set(["中间余量 999", "原料 -888"]));
   });
 
+  await t.test("创建时间相同的蓝图翻页时不重复、不遗漏", async () => {
+    const createtime = new Date("2020-01-01T00:00:00Z");
+    const ids: string[] = [];
+    for (let i = 0; i < 7; i++) {
+      ids.push((await seed.blueprint(author.id, { title: "同一秒", createtime, updatetime: createtime })).id);
+    }
+    const expected = [...ids].sort().reverse();
+    for (const sort of ["latest", "copy", "like", "collection", "title", "latest_update"]) {
+      const seen: string[] = [];
+      for (let page = 1; page <= 10; page++) {
+        const rows = await list(`sort=${sort}&page=${page}`, 2);
+        seen.push(...rows.filter((bp) => ids.includes(bp.id)).map((bp) => bp.id));
+      }
+      assert.deepEqual(seen, expected, sort);
+    }
+  });
+
   await t.test("列表带更新时间，换过代码后复制用的地址跟着变，不会拿到旧缓存", async () => {
     const bp = await seed.blueprint(author.id, { title: "换代码" });
     const url = async () => {
-      const row = (await list("keyword=换代码"))[0];
+      const row = (await list(""))[0];
       return blueprintCodeUrl(row.id, row.updatetime);
     };
     const before = await url();
