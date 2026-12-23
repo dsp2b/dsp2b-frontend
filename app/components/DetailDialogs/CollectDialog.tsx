@@ -1,12 +1,10 @@
 import {
   useCallback,
   useEffect,
-  useEffectEvent,
   useMemo,
   useRef,
   useState,
 } from "react";
-import { useFetcher } from "react-router";
 import { useTranslation } from "react-i18next";
 import { PlusIcon, SearchIcon } from "lucide-react";
 import { cn } from "cn";
@@ -39,6 +37,7 @@ import {
 } from "~/components/ui/sheet";
 import { Spinner } from "~/components/ui/spinner";
 import { useIsDesktop } from "~/lib/use-is-desktop";
+import { sendJson } from "~/utils/send-json";
 
 interface CollectOption {
   id: string;
@@ -51,13 +50,11 @@ export function CollectDialog({
   open,
   onOpenChange,
   blueprintId,
-  locale,
   onSaved,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   blueprintId: string;
-  locale: string;
   onSaved: (collected: boolean) => void;
 }) {
   const { t } = useTranslation("detail");
@@ -79,49 +76,7 @@ export function CollectDialog({
   const [draftPrivate, setDraftPrivate] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
   const draftInputRef = useRef<HTMLInputElement>(null);
-  const submittedTitleRef = useRef("");
-  const createFetcher = useFetcher<{
-    code?: number;
-    msg?: string;
-    data?: unknown;
-  }>();
-  const creating = createFetcher.state !== "idle";
-  const handledCreateRef = useRef(createFetcher.data);
-
-  const settleCreate = useEffectEvent(
-    (body: { code?: number; msg?: string; data?: unknown }) => {
-      if (body.code === 0 && typeof body.data === "string") {
-        const title = submittedTitleRef.current;
-        const created: CollectOption = {
-          id: body.data,
-          title,
-          path: [title],
-          checked: false,
-        };
-        setItems((prev) => [created, ...prev]);
-        setSelected((prev) => new Set(prev).add(created.id));
-        setDraftTitle("");
-        setDraftPrivate(false);
-        setQuery("");
-      } else {
-        setCreateError(body.msg || t("collect_create_failed"));
-      }
-    }
-  );
-
-  useEffect(() => {
-    const data = createFetcher.data;
-    if (
-      createFetcher.state !== "idle" ||
-      !data ||
-      handledCreateRef.current === data
-    ) {
-      return;
-    }
-    handledCreateRef.current = data;
-    settleCreate(data);
-  }, [createFetcher.state, createFetcher.data]);
-
+  const [creating, setCreating] = useState(false);
   const fetchCollections = useCallback(async () => {
     setLoading(true);
     setLoadError(null);
@@ -183,22 +138,32 @@ export function CollectDialog({
     });
   };
 
-  const handleCreate = () => {
+  const handleCreate = async () => {
     const title = draftTitle.trim();
     if (!title || creating) {
       draftInputRef.current?.focus();
       return;
     }
-    submittedTitleRef.current = title;
     setCreateError(null);
-    createFetcher.submit(
-      { title, public: draftPrivate ? 2 : 1 },
-      {
-        method: "POST",
-        encType: "application/json",
-        action: `/${locale}/create/collection`,
-      }
+    setCreating(true);
+    const reply = await sendJson<{ code?: number; msg?: string; data?: unknown }>(
+      "/web-api/collection",
+      "POST",
+      { title, public: draftPrivate ? 2 : 1 }
     );
+    setCreating(false);
+    if (reply?.code !== 0 || typeof reply.data !== "string") {
+      setCreateError(
+        reply ? reply.msg || t("collect_create_failed") : t("network_error")
+      );
+      return;
+    }
+    const id = reply.data;
+    setItems((prev) => [{ id, title, path: [title], checked: false }, ...prev]);
+    setSelected((prev) => new Set(prev).add(id));
+    setDraftTitle("");
+    setDraftPrivate(false);
+    setQuery("");
   };
 
   const handleSave = async () => {
@@ -219,40 +184,24 @@ export function CollectDialog({
 
     setSaving(true);
     setSaveError(null);
-    try {
-      const resp = await fetch(
-        `/web-api/blueprint/${encodeURIComponent(blueprintId)}`,
-        {
-          method: "POST",
-          credentials: "same-origin",
-          headers: {
-            "Content-Type": "application/json",
-            Accept: "application/json",
-          },
-          body: JSON.stringify({ action: "collect", add, remove }),
-        }
+    const reply = await sendJson<{ code?: number; msg?: string }>(
+      `/web-api/blueprint/${encodeURIComponent(blueprintId)}`,
+      "POST",
+      { action: "collect", add, remove }
+    );
+    setSaving(false);
+    if (reply?.code !== 0) {
+      setSaveError(
+        reply?.code === ErrBuleprint.CollectionCountLimit
+          ? t("collect_limit_reached")
+          : reply
+            ? reply.msg || t("collect_save_failed")
+            : t("network_error")
       );
-      let body: { code?: number; msg?: string } | null = null;
-      try {
-        body = (await resp.json()) as { code?: number; msg?: string };
-      } catch {
-        body = null;
-      }
-      if (!resp.ok || (body && body.code !== undefined && body.code !== 0)) {
-        if (body?.code === ErrBuleprint.CollectionCountLimit) {
-          setSaveError(t("collect_limit_reached"));
-        } else {
-          setSaveError(body?.msg || t("collect_save_failed"));
-        }
-        return;
-      }
-      onSaved(selected.size > 0);
-      onOpenChange(false);
-    } catch {
-      setSaveError(t("collect_save_failed"));
-    } finally {
-      setSaving(false);
+      return;
     }
+    onSaved(selected.size > 0);
+    onOpenChange(false);
   };
 
   const content = (
@@ -334,7 +283,7 @@ export function CollectDialog({
         onKeyDown={(e) => {
           if (e.key === "Enter" && e.target === draftInputRef.current) {
             e.preventDefault();
-            handleCreate();
+            void handleCreate();
           }
         }}
       >
@@ -355,7 +304,7 @@ export function CollectDialog({
               variant="outline"
               busy={creating}
               disabled={!draftTitle.trim() || creating || saving}
-              onClick={handleCreate}
+              onClick={() => void handleCreate()}
             >
               <PlusIcon data-icon="inline-start" />
               {t("collect_create_btn")}

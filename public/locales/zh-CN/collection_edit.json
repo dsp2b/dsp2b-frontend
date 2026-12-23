@@ -40,5 +40,6 @@
   "picker_create_placeholder": "新蓝图集的名称",
   "picker_create_private": "设为私有",
   "picker_create_failed": "没有建成，请重试",
-  "picker_done": "完成"
+  "picker_done": "完成",
+  "network_error": "网络请求失败，请稍后重试。"
 }

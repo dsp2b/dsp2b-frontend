@@ -10,6 +10,7 @@ export default [
   route("web-api/auth", "routes/web-api.auth.ts"),
   route("web-api/blueprint", "routes/web-api.blueprint.ts"),
   route("web-api/blueprint/:id", "routes/web-api.blueprint.$id.ts"),
+  route("web-api/collection", "routes/web-api.collection.ts"),
   route("web-api/collection/:id", "routes/web-api.collection.$id.ts"),
   route("web-api/user/edit", "routes/web-api.user.edit.ts"),
   route("dsp2b/*", "routes/dsp2b.$.tsx"),

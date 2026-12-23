@@ -1,8 +1,7 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useMemo, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import {
   Link,
-  useFetcher,
   useLoaderData,
   useNavigate,
   type ActionFunction,
@@ -12,29 +11,26 @@ import {
 import { ArrowLeftIcon } from "lucide-react";
 import { collection } from "@prisma/client";
 import { APIDataResponse } from "~/services/api";
-import { ErrCollection, ErrUser } from "~/code/user";
+import { ErrCollection } from "~/code/user";
 import { authenticator } from "~/services/auth.server";
 import prisma from "~/db.server";
 import { checkSameOrigin } from "~/utils/csrf.server";
 import { errBadRequest, errNotFound } from "~/utils/errcode";
-import { success, json } from "~/utils/httputils";
-import { jsonData, notifyCollectionUpdate } from "~/utils/utils.server";
-import { LimitSvc } from "~/services/limit.server";
+import { json } from "~/utils/httputils";
 import i18next from "~/i18next.server";
 import { getLocale, useLocale } from "~/utils/i18n";
 import { buildLoginUrl } from "~/utils/return-to";
 import { buildPageMeta, robotsNoIndex } from "~/utils/seo";
 
 import { collectionTree } from "~/services/collection.server";
+import { saveCollection } from "~/services/collection-save.server";
 import {
   type CollectionTree,
   flattenTree,
   selectableParents,
 } from "~/utils/collection-tree";
-import {
-  type CollectionInputError,
-  parseCollectionInput,
-} from "~/utils/collection-input";
+import { scrollIntoView } from "~/lib/scroll-into-view";
+import { sendJson } from "~/utils/send-json";
 import { CollectionPicker } from "~/components/CollectionPicker/CollectionPicker";
 import { notify } from "~/components/layout/notify";
 import { Alert, AlertDescription } from "~/components/ui/alert";
@@ -67,21 +63,7 @@ import { Textarea } from "~/components/ui/textarea";
 
 const OBJECT_ID_RE = /^[0-9a-fA-F]{24}$/;
 
-function mapCollectionInputError(error: CollectionInputError): number {
-  switch (error) {
-    case "title_invalid":
-      return ErrCollection.TitleInvalid;
-    case "description_invalid":
-      return ErrCollection.DescriptionInvalid;
-    case "parent_invalid":
-      return ErrCollection.ParentInvalid;
-    case "has_cycle":
-      return ErrCollection.HasCycle;
-    case "visibility_invalid":
-      return -1;
-  }
-}
-
+// 页面改用 /web-api/collection 保存；这里留给部署前就打开的旧页面
 export const action: ActionFunction = async ({ request, params }) => {
   const csrfError = checkSameOrigin(request);
   if (csrfError) {
@@ -90,142 +72,8 @@ export const action: ActionFunction = async ({ request, params }) => {
   if (request.method.toUpperCase() !== "POST") {
     return errBadRequest(request, -1);
   }
-  const user = await authenticator.isAuthenticated(request);
-  if (!user) {
-    return errBadRequest(request, ErrUser.UserNotLogin);
-  }
-  const id = params["id"];
-  let oldCollection: collection | null = null;
-  if (id) {
-    if (!OBJECT_ID_RE.test(id)) {
-      return errNotFound(request, ErrCollection.NotFound);
-    }
-    oldCollection = await prisma.collection.findUnique({
-      where: {
-        id: id,
-      },
-    });
-    if (!oldCollection || oldCollection.status !== 1 || user.id != oldCollection.user_id) {
-      return errNotFound(request, ErrCollection.NotFound);
-    }
-  }
-  let body: Record<string, unknown>;
-  try {
-    const raw = await jsonData<unknown>(request);
-    if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
-      return errBadRequest(request, -1);
-    }
-    body = raw as Record<string, unknown>;
-  } catch {
-    return errBadRequest(request, -1);
-  }
-  const [result, err] = await LimitSvc.limit(
-    request,
-    user.id,
-    "create_collection",
-    "",
-    LimitSvc.second(60),
-    5,
-    async () => {
-      const userCollections = await prisma.collection.findMany({
-        where: {
-          user_id: user.id,
-        },
-        select: {
-          id: true,
-          user_id: true,
-          parent_id: true,
-        },
-      });
-      const parsed = parseCollectionInput(body, {
-        userId: user.id,
-        currentId: oldCollection?.id,
-        storedPublic: oldCollection?.public,
-        collections: userCollections,
-      });
-      if (!parsed.ok) {
-        return errBadRequest(request, mapCollectionInputError(parsed.error));
-      }
-      const {
-        title,
-        description,
-        parent_id: parentId,
-        public: visibility,
-      } = parsed.data;
-      // 检查是否同名
-      const duplicate = await prisma.collection.findFirst({
-        where: {
-          user_id: user.id,
-          title,
-          ...(oldCollection ? { NOT: { id: oldCollection.id } } : {}),
-        },
-        select: { id: true },
-      });
-      if (duplicate) {
-        return errBadRequest(request, ErrCollection.TitleDuplicate);
-      }
-      let saved: collection;
-      try {
-        if (oldCollection) {
-          saved = await prisma.collection.update({
-            data: {
-              title,
-              description,
-              parent_id: parentId,
-              user: {
-                connect: {
-                  id: user.id,
-                },
-              },
-              public: visibility,
-              updatetime: new Date(),
-            },
-            where: {
-              id: oldCollection.id,
-            },
-          });
-        } else {
-          saved = await prisma.collection.create({
-            data: {
-              title,
-              description,
-              parent_id: parentId ?? undefined,
-              user: {
-                connect: {
-                  id: user.id,
-                },
-              },
-              public: visibility,
-            },
-          });
-        }
-      } catch (e: unknown) {
-        if ((e as { code?: unknown } | null)?.code === "P2002") {
-          return errBadRequest(request, ErrCollection.TitleDuplicate);
-        }
-        throw e;
-      }
-      notifyCollectionUpdate(saved.id);
-      // 移动上级或变更可见性时，通知旧上级与新上级重建下载包
-      if (oldCollection?.parent_id && oldCollection.parent_id !== saved.parent_id) {
-        notifyCollectionUpdate(oldCollection.parent_id);
-      }
-      if (
-        saved.parent_id &&
-        (saved.parent_id !== oldCollection?.parent_id ||
-          saved.public !== oldCollection?.public)
-      ) {
-        notifyCollectionUpdate(saved.parent_id);
-      }
-      return success(saved.id);
-    }
-  );
-  if (err) {
-    return errBadRequest(request, ErrUser.UploadTooMany);
-  }
-  return result;
+  return saveCollection(request, params.id);
 };
-
 
 // 组件用到的命名空间：自己的文字、通用文字和基础组件自带的“关闭”“加载中”
 export const handle = { i18n: ["common", "collection_edit", "ui"] };
@@ -320,9 +168,7 @@ function CreateCollectionForm({
   const { t } = useTranslation("collection_edit");
   const uLocale = "/" + useLocale();
   const navigate = useNavigate();
-  const fetcher = useFetcher<APIDataResponse<string>>({ key: "create" });
-  const saving = fetcher.state !== "idle";
-  const handledSave = useRef<APIDataResponse<string> | undefined>(undefined);
+  const [saving, setSaving] = useState(false);
 
   // 编辑时不能选自己和下级作上级
   const parentTree = useMemo(
@@ -349,26 +195,7 @@ function CreateCollectionForm({
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
-  useEffect(() => {
-    const data = fetcher.data;
-    if (saving || !data || handledSave.current === data) {
-      return;
-    }
-    handledSave.current = data;
-    if (typeof data !== "object") {
-      setErrors({ form: t("save_failed") });
-      return;
-    }
-    if (data.code === 0 && typeof data.data === "string") {
-      notify.success(t(collection ? "updated" : "created"));
-      navigate(uLocale + "/collection/" + data.data);
-      return;
-    }
-    setErrors(mapSaveError(data.code, data.msg));
-    // handledSave 保证同一份响应只处理一次，所以这里可以放心列出全部依赖
-  }, [fetcher.state, fetcher.data, saving, t, collection, uLocale, navigate]);
-
-  const onSubmit = (event: FormEvent) => {
+  const onSubmit = async (event: FormEvent) => {
     event.preventDefault();
     if (saving) {
       return;
@@ -380,9 +207,24 @@ function CreateCollectionForm({
       return;
     }
     setErrors({});
-    fetcher.submit(
-      { title, description, parent_id: parentId, public: visibility },
-      { method: "POST", encType: "application/json" }
+    setSaving(true);
+    const reply = await sendJson<Partial<APIDataResponse<string>>>(
+      collection
+        ? `/web-api/collection/${collection.id}`
+        : "/web-api/collection",
+      collection ? "PUT" : "POST",
+      { title, description, parent_id: parentId, public: visibility }
+    );
+    setSaving(false);
+    if (reply?.code === 0 && reply.data) {
+      notify.success(t(collection ? "updated" : "created"));
+      navigate(uLocale + "/collection/" + reply.data);
+      return;
+    }
+    setErrors(
+      reply
+        ? mapSaveError(reply.code, reply.msg || t("save_failed"))
+        : { form: t("network_error") }
     );
   };
 
@@ -435,9 +277,9 @@ function CreateCollectionForm({
         {collection ? t("edit_title") : t("create_title")}
       </h1>
 
-      <form className="flex flex-col gap-7" noValidate onSubmit={onSubmit}>
+      <form className="flex flex-col gap-7" noValidate onSubmit={(event) => void onSubmit(event)}>
         {errors.form && (
-          <Alert variant="destructive">
+          <Alert ref={scrollIntoView} variant="destructive">
             <AlertDescription>{errors.form}</AlertDescription>
           </Alert>
         )}

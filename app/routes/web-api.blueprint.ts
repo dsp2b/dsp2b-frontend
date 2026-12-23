@@ -3,6 +3,7 @@ import type { Prisma } from "@prisma/client";
 import { ErrBuleprint } from "~/code/user";
 import prisma from "~/db.server";
 import { parseBlueprint } from "~/services/blueprint.server";
+import { handleSaveBlueprint } from "~/services/blueprint-save.server";
 import { ensureSystemTagRows, listTagDefs } from "~/services/tag.server";
 import { MAX_CODE_BYTES, isCodeTooLarge } from "~/utils/blueprint-input";
 import { checkSameOrigin } from "~/utils/csrf.server";
@@ -122,6 +123,9 @@ export async function action({ request }: ActionFunctionArgs) {
           },
           { status: resp.status }
         );
+      }
+      if (act === "save") {
+        return await handleSaveBlueprint(request);
       }
       if (act === "recipe_panel") {
         return await fetchRecipePanel();

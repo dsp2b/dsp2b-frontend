@@ -4,6 +4,11 @@ export type CollectionTree = collection & {
   children?: CollectionTree[];
 };
 
+// 选择器只用到这几个字段；刚新建的蓝图集也只有这些
+export type CollectionNode = Pick<CollectionTree, "id" | "title"> & {
+  children?: CollectionNode[];
+};
+
 // 摊平后的一行：path 是从最上层到自己的标题，用来显示“上级 / 下级”
 export interface FlatCollection {
   id: string;
@@ -60,10 +65,10 @@ export const buildCollectionTree = (all: collection[]) => {
 };
 
 // 按树的顺序摊平；旧数据可能成环，所以放过一次的节点不再放
-export function flattenTree(tree: CollectionTree[]): FlatCollection[] {
+export function flattenTree(tree: CollectionNode[]): FlatCollection[] {
   const list: FlatCollection[] = [];
   const seen = new Set<string>();
-  const walk = (node: CollectionTree, ancestors: string[]) => {
+  const walk = (node: CollectionNode, ancestors: string[]) => {
     if (seen.has(node.id)) {
       return;
     }

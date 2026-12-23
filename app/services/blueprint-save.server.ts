@@ -1,8 +1,9 @@
 import type { Prisma } from "@prisma/client";
 import type { TFunction } from "i18next";
-import { ErrBuleprint } from "~/code/user";
+import { ErrBuleprint, ErrUser } from "~/code/user";
 import prisma from "~/db.server";
 import i18next from "~/i18next.server";
+import { authenticator } from "~/services/auth.server";
 import {
   iconMap,
   normalizeBuildings,
@@ -15,6 +16,7 @@ import { lockCollectionRow } from "~/services/collection-lock.server";
 import { ensureSystemTagRows, recountTagUsage } from "~/services/tag.server";
 import {
   BLUEPRINT_INPUT_ERR_CODE,
+  MAX_CODE_BYTES,
   detectedItemToStoredProduct,
   extractOutputTagsId,
   parseBlueprintInput,
@@ -32,11 +34,20 @@ import {
   hashBlueprintCode,
 } from "~/utils/cover-queue";
 import { detectBlueprint, type ParsedBlueprintInput } from "~/utils/detect";
+import {
+  errBadRequest,
+  errInternalServer,
+  errTooLarge,
+} from "~/utils/errcode";
+import { json } from "~/utils/httputils";
+import { readJsonObject } from "~/utils/read-json";
 import { layoutUrl } from "~/utils/storage.server";
 import { notifyCollectionUpdate } from "~/utils/utils.server";
 
 const OBJECT_ID_RE = /^[0-9a-fA-F]{24}$/;
 const COLLECTION_MAX_BLUEPRINTS = 100;
+// 除代码外还有说明（最多 100 KB）、物品和图片地址，多留 1 MB
+const MAX_SAVE_BODY_BYTES = MAX_CODE_BYTES + 1024 * 1024;
 
 const FIELD_ORDER: readonly BlueprintField[] = [
   "title",
@@ -657,4 +668,33 @@ export async function saveBlueprint(
     redetected,
     enqueued,
   };
+}
+
+/** 发布（不带 id）或更新蓝图，返回 JSON 响应。调用方先检查同源 */
+export async function handleSaveBlueprint(
+  request: Request,
+  id?: string
+): Promise<Response> {
+  const user = await authenticator.isAuthenticated(request);
+  if (!user) {
+    return errBadRequest(request, ErrUser.UserNotLogin);
+  }
+  const body = await readJsonObject(request, MAX_SAVE_BODY_BYTES);
+  if (!body.ok) {
+    return body.reason === "too_large"
+      ? errTooLarge(request, ErrBuleprint.BlueprintTooLarge)
+      : errBadRequest(request, -1);
+  }
+  try {
+    const result = await saveBlueprint({
+      request,
+      user: { id: user.id },
+      id: id ?? null,
+      input: body.value,
+    });
+    return json(result, { status: result.ok ? 200 : result.status });
+  } catch (e) {
+    console.error(e);
+    return errInternalServer(request, -2);
+  }
 }

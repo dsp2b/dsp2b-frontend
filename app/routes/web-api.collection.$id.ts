@@ -4,6 +4,7 @@ import prisma from "~/db.server";
 import { authenticator } from "~/services/auth.server";
 import { deleteBlueprintInTx, removeCover } from "~/services/blueprint.server";
 import { collectionLike } from "~/services/collection.server";
+import { saveCollection } from "~/services/collection-save.server";
 import { checkSameOrigin } from "~/utils/csrf.server";
 import { errBadRequest, errNotFound } from "~/utils/errcode";
 import { success } from "~/utils/httputils";
@@ -19,6 +20,9 @@ export async function action({ request, params }: ActionFunctionArgs) {
   const id = params["id"];
   if (!id || !OBJECT_ID_RE.test(id)) {
     return errNotFound(request, ErrCollection.NotFound);
+  }
+  if (request.method === "PUT") {
+    return saveCollection(request, id);
   }
   const user = await authenticator.isAuthenticated(request);
 

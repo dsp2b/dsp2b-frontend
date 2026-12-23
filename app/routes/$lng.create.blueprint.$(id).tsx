@@ -10,7 +10,6 @@ import {
 import { useTranslation } from "react-i18next";
 import {
   useBlocker,
-  useFetcher,
   useLoaderData,
   useNavigate,
   type ActionFunction,
@@ -21,9 +20,12 @@ import {
 import { RotateCcwIcon } from "lucide-react";
 import { cn } from "cn";
 
-import { ErrBuleprint, ErrUser } from "~/code/user";
+import { ErrBuleprint } from "~/code/user";
 import { TraitIcon } from "~/components/BlueprintCard/TraitIcon";
-import { CollectionPicker } from "~/components/CollectionPicker/CollectionPicker";
+import {
+  CollectionPicker,
+  type CreatedCollection,
+} from "~/components/CollectionPicker/CollectionPicker";
 import { notify } from "~/components/layout/notify";
 import { markdownViewLinks } from "~/components/MarkdownView";
 import { CodeSection } from "~/components/publish/CodeSection";
@@ -50,11 +52,12 @@ import {
   FieldLabel,
 } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
+import { scrollIntoView } from "~/lib/scroll-into-view";
 import prisma from "~/db.server";
 import i18next from "~/i18next.server";
 import { authenticator } from "~/services/auth.server";
 import {
-  saveBlueprint,
+  handleSaveBlueprint,
   type SaveBlueprintResult,
 } from "~/services/blueprint-save.server";
 import type { BlueprintHeader, Building } from "~/services/blueprint.server";
@@ -71,7 +74,7 @@ import {
 import { defaultStorageRoot } from "~/utils/cover-queue";
 import { checkSameOrigin } from "~/utils/csrf.server";
 import type { DetectedBlueprint, ItemRole } from "~/utils/detect";
-import { errBadRequest, errInternalServer, errNotFound } from "~/utils/errcode";
+import { errBadRequest, errNotFound } from "~/utils/errcode";
 import { json } from "~/utils/httputils";
 import { getLocale, useLocale } from "~/utils/i18n";
 import { itemIconPath } from "~/utils/item-name";
@@ -87,6 +90,7 @@ import {
   type StoredBlueprint,
 } from "~/utils/publish-state";
 import { buildLoginUrl } from "~/utils/return-to";
+import { sendJson } from "~/utils/send-json";
 import { layoutUrl } from "~/utils/storage.server";
 import { pictureUrl } from "~/utils/upload-rules";
 
@@ -241,6 +245,7 @@ export const loader: LoaderFunction = async ({ request, params }) => {
   });
 };
 
+// 页面改用 /web-api/blueprint 保存；这里留给部署前就打开的旧页面
 export const action: ActionFunction = async ({ request, params }) => {
   const csrfError = checkSameOrigin(request);
   if (csrfError) {
@@ -249,28 +254,7 @@ export const action: ActionFunction = async ({ request, params }) => {
   if (request.method !== "POST") {
     return errBadRequest(request, -1);
   }
-  const user = await authenticator.isAuthenticated(request);
-  if (!user) {
-    return errBadRequest(request, ErrUser.UserNotLogin);
-  }
-  let input: unknown;
-  try {
-    input = await request.json();
-  } catch {
-    return errBadRequest(request, -1);
-  }
-  try {
-    const result = await saveBlueprint({
-      request,
-      user: { id: user.id },
-      id: params["id"] ?? null,
-      input,
-    });
-    return json(result, { status: result.ok ? 200 : result.status });
-  } catch (e) {
-    console.error(e);
-    return errInternalServer(request, -2);
-  }
+  return handleSaveBlueprint(request, params["id"]);
 };
 
 function headerToCoverIcons(
@@ -352,9 +336,14 @@ function CreateBlueprintForm({
     stored,
     createInitialPublishState
   );
-  const saveFetcher = useFetcher<
-    SaveBlueprintResult | { code?: number; msg?: string }
-  >({ key: "save-blueprint" });
+  // 本页新建的蓝图集：选择器会随表单重建，由页面记住才能一直显示名称
+  const [createdCollections, setCreatedCollections] = useState<
+    CreatedCollection[]
+  >([]);
+  const collections = useMemo(
+    () => [...createdCollections, ...initialTree],
+    [createdCollections, initialTree]
+  );
   const [uploadBusy, setUploadBusy] = useState(false);
 
   const parseSeqRef = useRef(0);
@@ -363,9 +352,7 @@ function CreateBlueprintForm({
   const titleRef = useRef(state.title);
   const descRef = useRef(state.description);
   const savedRef = useRef(false);
-  const handledSaveRef = useRef<
-    SaveBlueprintResult | { code?: number; msg?: string } | undefined
-  >(undefined);
+  const mountedRef = useRef(false);
 
   useEffect(() => {
     titleRef.current = state.title;
@@ -374,7 +361,9 @@ function CreateBlueprintForm({
 
   // 卸载时取消防抖和进行中的解析请求
   useEffect(() => {
+    mountedRef.current = true;
     return () => {
+      mountedRef.current = false;
       if (debounceRef.current) clearTimeout(debounceRef.current);
       abortRef.current?.abort();
     };
@@ -522,53 +511,10 @@ function CreateBlueprintForm({
     []
   );
 
-  const saving = state.saving || saveFetcher.state !== "idle";
+  const saving = state.saving;
   const canSubmit = state.phase === "ready" && !saving && !uploadBusy;
 
-  useEffect(() => {
-    const body = saveFetcher.data;
-    if (
-      saveFetcher.state !== "idle" ||
-      !body ||
-      handledSaveRef.current === body
-    ) {
-      return;
-    }
-    handledSaveRef.current = body;
-
-    if ("ok" in body && body.ok) {
-      savedRef.current = true;
-      dispatch({ type: "saved" });
-      const detailUrl = `/${locale}/blueprint/${body.id}`;
-      navigate(detailUrl);
-      notify.success(t(state.isEdit ? "updated_toast" : "published_toast"));
-      return;
-    }
-
-    if ("fieldErrors" in body) {
-      const fieldErrors = body.fieldErrors ?? {};
-      const formError =
-        fieldErrors._form ??
-        (Object.keys(fieldErrors).length === 0 ? body.msg : null);
-      dispatch({ type: "saveFailed", fieldErrors, formError });
-      focusFirstError(fieldErrors);
-      return;
-    }
-
-    const fallbackMsg =
-      "msg" in body && body.msg ? body.msg : t("save_failed");
-    dispatch({ type: "saveFailed", formError: fallbackMsg });
-  }, [
-    saveFetcher.state,
-    saveFetcher.data,
-    locale,
-    navigate,
-    t,
-    state.isEdit,
-    focusFirstError,
-  ]);
-
-  const handleSubmit = (e: FormEvent) => {
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     if (!canSubmit) return;
 
@@ -583,9 +529,43 @@ function CreateBlueprintForm({
     }
 
     dispatch({ type: "saveStarted" });
-    saveFetcher.submit(JSON.stringify(buildSavePayload(state)), {
-      method: "POST",
-      encType: "application/json",
+    const body = await sendJson<
+      SaveBlueprintResult | { code?: number; msg?: string }
+    >(
+      stored
+        ? `/web-api/blueprint/${stored.id}`
+        : "/web-api/blueprint?action=save",
+      stored ? "PUT" : "POST",
+      buildSavePayload(state)
+    );
+    // 保存期间已经离开本页，不再跳转
+    if (!mountedRef.current) return;
+    if (!body) {
+      dispatch({ type: "saveFailed", formError: t("network_error") });
+      return;
+    }
+
+    if ("ok" in body && body.ok) {
+      savedRef.current = true;
+      dispatch({ type: "saved" });
+      navigate(`/${locale}/blueprint/${body.id}`);
+      notify.success(t(state.isEdit ? "updated_toast" : "published_toast"));
+      return;
+    }
+
+    if ("fieldErrors" in body) {
+      const fieldErrors = body.fieldErrors ?? {};
+      const formError =
+        fieldErrors._form ??
+        (Object.keys(fieldErrors).length === 0 ? body.msg : null);
+      dispatch({ type: "saveFailed", fieldErrors, formError });
+      focusFirstError(fieldErrors);
+      return;
+    }
+
+    dispatch({
+      type: "saveFailed",
+      formError: ("msg" in body && body.msg) || t("save_failed"),
     });
   };
 
@@ -623,11 +603,11 @@ function CreateBlueprintForm({
 
           <form
             noValidate
-            onSubmit={handleSubmit}
+            onSubmit={(e) => void handleSubmit(e)}
             className="flex flex-col gap-6"
           >
             {state.formError && (
-              <Alert variant="destructive">
+              <Alert ref={scrollIntoView} variant="destructive">
                 <AlertDescription>{state.formError}</AlertDescription>
               </Alert>
             )}
@@ -869,7 +849,13 @@ function CreateBlueprintForm({
                     id="publish-collections"
                     multiple
                     allowCreate
-                    collections={initialTree}
+                    collections={collections}
+                    onCreated={({ id, title }) =>
+                      setCreatedCollections((prev) => [
+                        ...prev,
+                        { id, title },
+                      ])
+                    }
                     value={state.collections}
                     placeholder={t("collections_placeholder")}
                     aria-invalid={

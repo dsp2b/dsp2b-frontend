@@ -3,6 +3,7 @@ import { ErrBuleprint, ErrCollection, ErrUser } from "~/code/user";
 import prisma from "~/db.server";
 import { authenticator } from "~/services/auth.server";
 import { deleteBlueprint, postLike } from "~/services/blueprint.server";
+import { handleSaveBlueprint } from "~/services/blueprint-save.server";
 import { saveCollect } from "~/services/collection-lock.server";
 import { MAX_CODE_BYTES } from "~/utils/blueprint-input";
 import { isValidBlueprintId } from "~/utils/cors";
@@ -102,6 +103,10 @@ export async function action({ request, params }: ActionFunctionArgs) {
   const id = params["id"];
   if (!isValidBlueprintId(id)) {
     return errNotFound(request, ErrBuleprint.NotFound);
+  }
+
+  if (request.method === "PUT") {
+    return handleSaveBlueprint(request, id);
   }
 
   try {

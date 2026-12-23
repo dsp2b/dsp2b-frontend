@@ -100,5 +100,6 @@
   "leave_stay": "Stay",
   "leave_leave": "Leave",
   "file_too_large": "File exceeds 16 MB.",
-  "file_read_failed": "Could not read the file. Try again."
+  "file_read_failed": "Could not read the file. Try again.",
+  "network_error": "Request failed. Check your connection and try again."
 }

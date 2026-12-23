@@ -1,13 +1,10 @@
 import {
-  useEffect,
-  useEffectEvent,
   useId,
   useMemo,
   useRef,
   useState,
 } from "react";
 import { useTranslation } from "react-i18next";
-import { useFetcher } from "react-router";
 import { Combobox as ComboboxPrimitive } from "@base-ui/react/combobox";
 import { ChevronDownIcon, PlusIcon, SearchIcon } from "lucide-react";
 
@@ -45,22 +42,22 @@ import {
   SheetTitle,
   SheetTrigger,
 } from "~/components/ui/sheet";
-import { useLocale } from "~/utils/i18n";
+import { sendJson } from "~/utils/send-json";
 import {
   flattenTree,
   searchCollections,
-  type CollectionTree,
+  type CollectionNode,
   type FlatCollection,
 } from "~/utils/collection-tree";
 
 // 单选时列表第一行“不选”用的值
 const NONE_ID = "__none__";
 
-export type CreatedCollection = Pick<CollectionTree, "id" | "title">;
+export type CreatedCollection = Pick<CollectionNode, "id" | "title">;
 
 type CommonProps = {
   // 用户的全部蓝图集（树）；文字取自 collection_edit 命名空间
-  collections: CollectionTree[];
+  collections: CollectionNode[];
   // 不列出的 id，例如正在编辑的蓝图集及其下级
   excludeIds?: readonly string[];
   // 列表下方直接按名称新建，默认公开
@@ -95,7 +92,6 @@ type CreateResponse = { code?: number; msg?: string; data?: unknown };
 
 export function CollectionPicker(props: CollectionPickerProps) {
   const { t, i18n } = useTranslation("collection_edit");
-  const lng = useLocale();
   const isDesktop = useIsDesktop();
   const {
     collections,
@@ -116,13 +112,11 @@ export function CollectionPicker(props: CollectionPickerProps) {
   const [query, setQuery] = useState("");
   // 页面没有把新建的节点放回树里时，选择器自己也记得它，触发按钮才显示得出名称
   const [created, setCreated] = useState<FlatCollection[]>([]);
-  const createFetcher = useFetcher<CreateResponse>();
+  const [creating, setCreating] = useState(false);
   const [draft, setDraft] = useState("");
   const [createPrivate, setCreatePrivate] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
-  const submittedTitle = useRef("");
   const draftInput = useRef<HTMLInputElement>(null);
-  const handled = useRef<CreateResponse | undefined>(undefined);
 
   const flat = useMemo(() => flattenTree(collections), [collections]);
   const items = useMemo(
@@ -196,51 +190,37 @@ export function CollectionPicker(props: CollectionPickerProps) {
     changeOpen(false);
   };
 
-  // 新建走蓝图集编辑页的 action：标题重复、次数过多等错误原样显示在输入框下
-  const creating = createFetcher.state !== "idle";
-  const settleCreate = useEffectEvent((data: CreateResponse) => {
-    if (data.code === 0 && typeof data.data === "string") {
-      const item: FlatCollection = {
-        id: data.data,
-        title: submittedTitle.current,
-        path: [submittedTitle.current],
-        depth: 0,
-      };
-      setCreated((list) => [...list, item]);
-      onCreated?.({ id: item.id, title: item.title });
-      setDraft("");
-      setCreatePrivate(false);
-      setQuery("");
-      select(item.id);
-    } else {
-      setCreateError(data.msg || t("picker_create_failed"));
-    }
-  });
-  useEffect(() => {
-    const data = createFetcher.data;
-    if (createFetcher.state !== "idle" || !data || handled.current === data) {
-      return;
-    }
-    handled.current = data;
-    settleCreate(data);
-  }, [createFetcher.state, createFetcher.data]);
+  // 等待新建期间用户可能又改了选择，用最新的 select，否则会盖掉
+  const selectRef = useRef(select);
+  selectRef.current = select;
 
-  const submitCreate = () => {
+  // 标题重复、次数过多等错误原样显示在输入框下；断网时提示重试，已填的内容保留
+  const submitCreate = async () => {
     const title = draft.trim();
     if (!title || creating) {
       draftInput.current?.focus();
       return;
     }
-    submittedTitle.current = title;
     setCreateError(null);
-    createFetcher.submit(
-      { title, public: createPrivate ? 2 : 1 },
-      {
-        method: "POST",
-        encType: "application/json",
-        action: `/${lng}/create/collection`,
-      }
-    );
+    setCreating(true);
+    const reply = await sendJson<CreateResponse>("/web-api/collection", "POST", {
+      title,
+      public: createPrivate ? 2 : 1,
+    });
+    setCreating(false);
+    if (reply?.code !== 0 || typeof reply.data !== "string") {
+      setCreateError(
+        reply ? reply.msg || t("picker_create_failed") : t("network_error")
+      );
+      return;
+    }
+    const item: FlatCollection = { id: reply.data, title, path: [title], depth: 0 };
+    setCreated((list) => [...list, item]);
+    onCreated?.({ id: item.id, title });
+    setDraft("");
+    setCreatePrivate(false);
+    setQuery("");
+    selectRef.current(item.id);
   };
 
   const panel = (
@@ -311,7 +291,7 @@ export function CollectionPicker(props: CollectionPickerProps) {
           onKeyDown={(event) => {
             if (event.key === "Enter" && event.target === draftInput.current) {
               event.preventDefault();
-              submitCreate();
+              void submitCreate();
             }
           }}
         >
@@ -330,7 +310,7 @@ export function CollectionPicker(props: CollectionPickerProps) {
                 size="sm"
                 busy={creating}
                 disabled={disabled || !draft.trim()}
-                onClick={submitCreate}
+                onClick={() => void submitCreate()}
               >
                 <PlusIcon data-icon="inline-start" />
                 {t("picker_create_label")}

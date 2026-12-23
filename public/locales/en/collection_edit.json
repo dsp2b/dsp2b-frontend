@@ -40,5 +40,6 @@
   "picker_create_placeholder": "Name of the new collection",
   "picker_create_private": "Make it private",
   "picker_create_failed": "Couldn't create it. Try again.",
-  "picker_done": "Done"
+  "picker_done": "Done",
+  "network_error": "Request failed. Check your connection and try again."
 }

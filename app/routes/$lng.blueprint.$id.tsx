@@ -1709,7 +1709,6 @@ function BlueprintDetail({ data }: { data: LoaderData }) {
             open={collectOpen}
             onOpenChange={setCollectOpen}
             blueprintId={bp.id}
-            locale={locale}
             onSaved={(collected) => {
               setIsCollect(collected);
               notify.success(t("collect_saved"));
