@@ -108,9 +108,29 @@ export function layoutKey(id: string): string {
   return `layout/${id.slice(-2)}/${id}.webp`;
 }
 
-// /dsp2b/* 带 immutable 一年缓存，用文件 mtime 作为版本参数让重新生成的布局图立刻生效
+// 用文件 mtime 作为版本参数，内容更新后地址跟着变，绕开浏览器和 CDN 里的旧缓存
 export function formatLayoutUrl(key: string, mtimeMs: number): string {
   return `/${BUCKET}/${key}?v=${Math.trunc(mtimeMs).toString(36)}`;
+}
+
+// 蓝图集下载包：重新打包后文件名不变、内容会变
+const PACKAGE_PREFIX = "blueprint/collection/";
+
+export function isMutableKey(key: string): boolean {
+  return path.posix.normalize(key).startsWith(PACKAGE_PREFIX);
+}
+
+// 文件名里有蓝图集标题，# 和 ? 等字符要编码。文件不存在时返回空串，页面显示“正在打包”
+export async function packageUrl(
+  key: string | null | undefined,
+  root: string = defaultRoot()
+): Promise<string> {
+  const st = key ? await statObject(key, root) : null;
+  if (!key || !st) {
+    return "";
+  }
+  const encoded = key.split("/").map(encodeURIComponent).join("/");
+  return formatLayoutUrl(encoded, st.mtime.getTime());
 }
 
 export async function layoutUrl(

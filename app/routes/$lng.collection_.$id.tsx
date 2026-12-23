@@ -59,6 +59,7 @@ import {
   type ListSort,
 } from "~/utils/list-query";
 import { renderMarkdown } from "~/utils/markdown.server";
+import { packageUrl } from "~/utils/storage.server";
 import { ossFileUrl } from "~/utils/utils.server";
 import {
   buildCollectionDescription,
@@ -204,7 +205,7 @@ export async function loader({ request, params }: LoaderFunctionArgs) {
       title: col.title,
       description: rawDescription,
       descriptionHtml,
-      download_file: col.download_file ? ossFileUrl(col.download_file) : "",
+      download_file: await packageUrl(col.download_file),
       isPublic: col.public === 1,
       updatedAt: col.updatetime.toISOString(),
       user: {

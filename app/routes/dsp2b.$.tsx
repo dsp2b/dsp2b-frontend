@@ -2,6 +2,7 @@ import { LoaderFunction } from "react-router";
 import {
   contentTypeOf,
   createObjectStream,
+  isMutableKey,
   statObject,
 } from "~/utils/storage.server";
 
@@ -38,8 +39,19 @@ export const loader: LoaderFunction = async ({ params, request }) => {
   }
 
   const etag = `"${info.size.toString(16)}-${info.mtime.getTime().toString(16)}"`;
-  if (request.headers.get("if-none-match") === etag) {
-    return new Response(null, { status: 304, headers: { etag } });
+  // 图片的 key 是 uuid、布局图地址带版本，内容不变，可长期缓存；
+  // 蓝图集下载包会原地更新，每次使用前都要拿 ETag 重新验证
+  const cacheControl = isMutableKey(key)
+    ? "no-cache"
+    : "public, max-age=31536000, immutable";
+  const known = (request.headers.get("if-none-match") ?? "")
+    .split(",")
+    .map((tag) => tag.trim().replace(/^W\//, ""));
+  if (known.includes(etag)) {
+    return new Response(null, {
+      status: 304,
+      headers: { etag, "cache-control": cacheControl },
+    });
   }
 
   const headers: { [k: string]: string } = {
@@ -47,9 +59,13 @@ export const loader: LoaderFunction = async ({ params, request }) => {
     "content-length": String(info.size),
     "last-modified": info.mtime.toUTCString(),
     etag,
-    // key 为 uuid，内容不可变，可长期缓存
-    "cache-control": "public, max-age=31536000, immutable",
+    "cache-control": cacheControl,
   };
+
+  // HEAD 不需要内容：打开的文件流没有人读，句柄会一直占着
+  if (request.method === "HEAD") {
+    return new Response(null, { status: 200, headers });
+  }
 
   return new Response(createObjectStream(key) as any, {
     status: 200,
