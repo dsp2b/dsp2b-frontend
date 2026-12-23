@@ -87,9 +87,8 @@ export const meta: MetaFunction = ({ loaderData: rawData }) => {
   });
 };
 
-export const loader: LoaderFunction = async ({ request, params }) => {
+export const loader: LoaderFunction = async ({ request, params, url }) => {
   const lng = getLocale(request);
-  const url = new URL(request.url);
   const user = await authenticator.isAuthenticated(request, {
     failureRedirect: buildLoginUrl(lng, `${url.pathname}${url.search}`),
   });

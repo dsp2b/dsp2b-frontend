@@ -45,19 +45,17 @@ interface UserBlueprintsData {
   facets: ScopedFacets;
 }
 
-export async function loader({ request, params }: LoaderFunctionArgs) {
+export async function loader({ request, params, url }: LoaderFunctionArgs) {
   const locale = getLocale(request);
   const user = await authenticator.isAuthenticated(request);
   const uid = params.uid || user?.id;
   if (!uid) {
-    const url = new URL(request.url);
     return redirect(buildLoginUrl(locale, `${url.pathname}${url.search}`));
   }
   if (!OBJECT_ID_RE.test(uid)) {
     throw await errNotFound(request, ErrUser.UserNotExist);
   }
 
-  const url = new URL(request.url);
   const query = parseListQuery(url.searchParams, "user");
 
   const scope = await resolveScope({ kind: "user", id: uid }, user);

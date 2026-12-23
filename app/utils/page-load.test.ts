@@ -71,21 +71,30 @@ test("没带图标路径的主要建筑也能显示图标", async (t) => {
   assert.match(html, /icons\/item_recipe\/assembler-1/);
 });
 
-test("未登录打开发布页和蓝图集编辑页时跳到登录页，登录后回到原地址", async (t) => {
+test("未登录打开需要登录的页面时跳到登录页，登录后回到原地址", async (t) => {
   const app = await loadApp();
   t.after(() => app.close());
   for (const [file, path] of [
     ["routes/$lng.create.blueprint.$(id).tsx", "/zh-CN/create/blueprint?from=a"],
     ["routes/$lng.create.collection.$(id).tsx", "/en/create/collection"],
+    ["routes/$lng.user.($uid).tsx", "/zh-CN/user"],
+    ["routes/$lng.user.($uid)._index.tsx", "/zh-CN/user"],
+    ["routes/$lng.user.($uid).collection.tsx", "/en/user/collection"],
   ]) {
     const { loader } = await app.load(file);
-    const thrown = await loader({ request: new Request(`http://site.test${path}`), params: {} }).then(
-      () => assert.fail(`${path} 没有跳转`),
-      (error: unknown) => error as Response
-    );
-    assert.equal(thrown.status, 302);
-    const location = new URL(thrown.headers.get("Location")!, "http://site.test");
-    assert.equal(location.pathname, `/${path.split("/")[1]}/login`);
-    assert.equal(location.searchParams.get("return_to"), path);
+    const url = new URL(path, "http://site.test");
+    // 站内跳转时浏览器实际请求的是 *.data?_routes=…，返回地址里不能带上这些
+    const inner = new URL(url);
+    inner.pathname += ".data";
+    inner.searchParams.set("_routes", "x");
+    for (const requested of [url, inner]) {
+      const resp: Response = await loader({ request: new Request(requested), params: {}, url }).catch(
+        (error: unknown) => error
+      );
+      assert.equal(resp.status, 302, file);
+      const location = new URL(resp.headers.get("Location")!, url);
+      assert.equal(location.pathname, `/${path.split("/")[1]}/login`);
+      assert.equal(location.searchParams.get("return_to"), path, `${file} ${requested}`);
+    }
   }
 });

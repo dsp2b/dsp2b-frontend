@@ -141,9 +141,8 @@ function parseJsonSafe<T>(raw: string | null | undefined, fallback: T): T {
   }
 }
 
-export const loader: LoaderFunction = async ({ request, params }) => {
+export const loader: LoaderFunction = async ({ request, params, url }) => {
   const lng = getLocale(request);
-  const url = new URL(request.url);
   const returnTo = `${url.pathname}${url.search}`;
   const user = await authenticator.isAuthenticated(request, {
     failureRedirect: buildLoginUrl(lng, returnTo),

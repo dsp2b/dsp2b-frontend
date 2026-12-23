@@ -24,12 +24,11 @@ interface UserCollectionsData extends CollectionListResult {
   self: boolean;
 }
 
-export async function loader({ request, params }: LoaderFunctionArgs) {
+export async function loader({ request, params, url }: LoaderFunctionArgs) {
   const locale = getLocale(request);
   const user = await authenticator.isAuthenticated(request);
   const uid = params.uid || user?.id;
   if (!uid) {
-    const url = new URL(request.url);
     return redirect(buildLoginUrl(locale, `${url.pathname}${url.search}`));
   }
   if (!OBJECT_ID_RE.test(uid)) {

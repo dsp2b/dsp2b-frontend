@@ -74,6 +74,7 @@ test("保存与复制计数接口（真实 MongoDB）", { skip: SKIP_WITHOUT_DB 
         const resp: Response = await loader({
           request: new Request(`http://site.test${path}`, { headers: as(author) }),
           params: { lng: "zh-CN", id },
+          url: new URL(path, "http://site.test"),
         });
         return resp.status;
       } catch (thrown) {

@@ -62,14 +62,13 @@ interface UserLayoutData {
   };
 }
 
-export async function loader({ request, params }: LoaderFunctionArgs) {
+export async function loader({ request, params, url }: LoaderFunctionArgs) {
   const locale = getLocale(request);
   const user = await authenticator.isAuthenticated(request);
 
   // /user 不带 uid 时：已登录看自己的主页，未登录跳转登录页并带上返回地址
   const id = params.uid || user?.id;
   if (!id) {
-    const url = new URL(request.url);
     return redirect(buildLoginUrl(locale, `${url.pathname}${url.search}`));
   }
   if (!OBJECT_ID_RE.test(id)) {
@@ -100,7 +99,6 @@ export async function loader({ request, params }: LoaderFunctionArgs) {
   const pageUser = toPublicUser(row);
   pageUser.avatar = pageUser.avatar ? ossFileUrl(pageUser.avatar) : null;
 
-  const url = new URL(request.url);
   const origin = normalizeOrigin(process.env.APP_DOMAIN, request.url);
   const isCollectionTab =
     url.pathname.endsWith("/collection") ||
