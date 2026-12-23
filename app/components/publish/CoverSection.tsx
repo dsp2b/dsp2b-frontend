@@ -44,6 +44,9 @@ export function CoverSection({
     buildings,
   });
 
+  // 有上传图时不会生成布局图，不能写“发布后自动生成”
+  const pendingText = hasUploads ? t("cover_layout_unused") : t("cover_layout_pending");
+
   const hintText = hasUploads
     ? noLayout
       ? t("cover_hint_uploads_no_layout")
@@ -76,7 +79,7 @@ export function CoverSection({
           />
           {!noLayout && !layoutUrl && (
             <div className="absolute inset-0 flex items-center justify-center bg-[#0E1726]/75 px-2 text-center text-xs font-medium text-[#DCE8F5]">
-              {t("cover_layout_pending")}
+              {pendingText}
             </div>
           )}
         </div>
@@ -87,7 +90,7 @@ export function CoverSection({
               ? t("cover_hint_icons")
               : layoutUrl
                 ? t("cover_layout_label")
-                : t("cover_layout_pending")}
+                : pendingText}
           </div>
           {noLayout ? (
             <Button

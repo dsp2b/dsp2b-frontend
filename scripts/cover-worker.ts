@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import { PrismaClient } from "@prisma/client";
-import { chromium, type Browser } from "playwright-core";
+import { chromium, type Browser, type Page } from "playwright-core";
 import {
   claimNextPendingJob,
   defaultCoverQueueRoot,
@@ -18,6 +18,7 @@ import {
   type CoverJob,
   type CoverRenderResult,
 } from "../app/utils/cover-queue.ts";
+import { CoverWorkerLock, WORKER_LOCK_TTL_MS } from "../app/utils/cover-worker-lock.ts";
 import { layoutKey, statObject } from "../app/utils/storage.server.ts";
 
 const DEFAULT_EDITOR_URL = "https://dsp2b.github.io/dsp_blueprint_editor/";
@@ -28,6 +29,95 @@ const DEFAULT_RENDER_TIMEOUT_MS = 240_000;
 const DEFAULT_BROWSER_RESTART_AFTER = 30;
 const DEFAULT_BACKFILL_PAUSE_MS = 1500;
 const IDLE_POLL_MS = 2000;
+// 没有任务时关掉浏览器，平时不占几百 MB 内存
+const IDLE_CLOSE_MS = 60_000;
+// 画完这么大的蓝图就换新页面，不留着它占的内存
+const FRESH_PAGE_ABOVE = 200 * 1024;
+
+const EDITOR_SETTINGS = JSON.stringify({
+  lang: "en",
+  defaultMode: "model",
+  viewMode: "model",
+  grid: false,
+  flow: false,
+  badges: false,
+});
+
+// 隐藏侧栏与浮层工具条，使 WebGL 画布铺满画面
+const EDITOR_CSS = `
+  html, body, #app, .app, .view, .editor-root {
+    width: ${WIDTH}px !important;
+    height: ${HEIGHT}px !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: hidden !important;
+    background: #0E1726 !important;
+  }
+  .app > :not(.view), .view-tools, .tool-shot, .tool-compass, .legend, .hover-tip,
+  .view-help, .float-settings, .model-pill {
+    display: none !important;
+  }
+`;
+
+type CoverWindow = Window & {
+  /** 执行页面登记的动画回调一次 */
+  __runFrame: () => void;
+  /** 为 false 时跳过 WebGL 绘制 */
+  __draw: boolean;
+  /** 上一张蓝图的模型进度元素 */
+  __previousPill: Element | null;
+  /** 当前蓝图已经跑过一帧 */
+  __built: boolean;
+};
+
+/**
+ * 在预览器脚本之前执行。预览器每秒重画很多次，而服务器没有显卡，一帧要算几秒；
+ * 这里接管动画帧，只在需要时跑一帧，等模型期间也不真的画。
+ */
+function installFrameControl({ settings, css }: { settings: string; css: string }): void {
+  const w = window as unknown as CoverWindow;
+  try {
+    localStorage.setItem("dsp-bp-settings", settings);
+  } catch {
+    // 存不了设置时按默认显示
+  }
+  let callbacks = new Map<number, FrameRequestCallback>();
+  let nextId = 0;
+  window.requestAnimationFrame = (callback) => {
+    callbacks.set(++nextId, callback);
+    return nextId;
+  };
+  window.cancelAnimationFrame = (id) => void callbacks.delete(id);
+  w.__runFrame = () => {
+    const current = callbacks;
+    callbacks = new Map();
+    const now = performance.now();
+    for (const callback of current.values()) callback(now);
+  };
+  w.__draw = false;
+  w.__previousPill = null;
+  w.__built = false;
+  const gl = WebGL2RenderingContext.prototype as unknown as Record<
+    string,
+    (...args: unknown[]) => unknown
+  >;
+  for (const name of [
+    "drawElements",
+    "drawArrays",
+    "drawElementsInstanced",
+    "drawArraysInstanced",
+  ]) {
+    const original = gl[name];
+    gl[name] = function (this: unknown, ...args: unknown[]) {
+      return w.__draw ? original.apply(this, args) : undefined;
+    };
+  }
+  document.addEventListener("DOMContentLoaded", () => {
+    const style = document.createElement("style");
+    style.textContent = css;
+    document.head.append(style);
+  });
+}
 
 type WorkerOptions = {
   once: boolean;
@@ -137,6 +227,11 @@ function resolveChromiumPath(): string | undefined {
 
 class CoverRenderer {
   private browser: Browser | null = null;
+  private page: Page | null = null;
+  /** 正在画的蓝图代码，页面请求蓝图接口时返回它 */
+  private code = "";
+  private requestsInFlight = 0;
+  private lastRequestAt = 0;
   private renderedSinceLaunch = 0;
   private readonly editorUrl: string;
   private readonly timeoutMs: number;
@@ -178,6 +273,7 @@ class CoverRenderer {
   }
 
   async close(): Promise<void> {
+    this.page = null;
     if (this.browser) {
       const b = this.browser;
       this.browser = null;
@@ -212,235 +308,194 @@ class CoverRenderer {
     }
   }
 
-  private async renderPage(bp: CoverBlueprintState): Promise<CoverRenderResult> {
-    const deadline = Date.now() + this.timeoutMs;
-    const remaining = () => {
-      const left = deadline - Date.now();
-      if (left <= 0) {
-        throw new Error(`render timeout (${this.timeoutMs}ms)`);
-      }
-      return left;
-    };
-
+  private async openPage(): Promise<Page> {
     const browser = await this.ensureBrowser();
     const context = await browser.newContext({
       viewport: { width: WIDTH, height: HEIGHT },
       deviceScaleFactor: 1,
       reducedMotion: "reduce",
     });
-
-    try {
-      // 预先写入预览器设置：真实模型、关闭网格与配方标记及流向动画
-      await context.addInitScript(() => {
-        try {
-          window.localStorage.setItem(
-            "dsp-bp-settings",
-            JSON.stringify({
-              lang: "en",
-              defaultMode: "model",
-              viewMode: "model",
-              grid: false,
-              flow: false,
-              badges: false,
-            })
-          );
-        } catch {
-          // ignore
-        }
-      });
-
-      const targetUrl = buildEditorTargetUrl(this.editorUrl, bp.id);
-      const editorOrigin = new URL(targetUrl).origin;
-
-      await context.route("**/*", async (route) => {
-        const reqUrl = route.request().url();
-        // 拦截预览器请求 dsp2b 的蓝图代码接口，直接返回数据库里的代码，不走公网
-        if (
-          reqUrl.includes(`/open-api/blueprint/${bp.id}`) ||
-          reqUrl.startsWith("https://www.dsp2b.com/open-api/blueprint/")
-        ) {
-          await route.fulfill({
-            status: 200,
-            contentType: "application/json; charset=utf-8",
-            headers: { "access-control-allow-origin": "*" },
-            body: JSON.stringify({ blueprint: bp.blueprint }),
-          });
-          return;
-        }
-        // 拦截统计脚本和其余外部域名，仅放行预览器自身静态资源与 data:/blob:
-        if (
-          reqUrl.startsWith(editorOrigin) ||
-          reqUrl.startsWith("data:") ||
-          reqUrl.startsWith("blob:")
-        ) {
-          await route.continue();
-          return;
-        }
-        await route.abort();
-      });
-
-      const page = await context.newPage();
-      const response = await page.goto(targetUrl, {
-        waitUntil: "domcontentloaded",
-        timeout: remaining(),
-      });
-      if (!response || response.status() >= 400) {
-        throw new Error(`editor HTTP ${response ? response.status() : "no response"}`);
+    await context.addInitScript(installFrameControl, {
+      settings: EDITOR_SETTINGS,
+      css: EDITOR_CSS,
+    });
+    const editorOrigin = new URL(this.editorUrl).origin;
+    await context.route("**/*", async (route) => {
+      const url = new URL(route.request().url());
+      // 预览器请求 dsp2b 的蓝图代码接口时，直接返回数据库里的代码，不走公网
+      if (url.pathname.startsWith("/open-api/blueprint/")) {
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json; charset=utf-8",
+          headers: { "access-control-allow-origin": "*" },
+          body: JSON.stringify({ blueprint: this.code }),
+        });
+        return;
       }
+      // 只放行预览器自己的文件，统计脚本和其余外部域名都拦掉
+      if (url.origin === editorOrigin || url.protocol === "data:" || url.protocol === "blob:") {
+        await route.continue();
+        return;
+      }
+      await route.abort();
+    });
+    const page = await context.newPage();
+    this.requestsInFlight = 0;
+    page.on("request", () => {
+      this.requestsInFlight += 1;
+    });
+    const settled = () => {
+      this.requestsInFlight -= 1;
+      this.lastRequestAt = Date.now();
+    };
+    page.on("requestfinished", settled);
+    page.on("requestfailed", settled);
+    return page;
+  }
 
-      // 隐藏侧栏与浮层工具条，使 WebGL 画布铺满 720x480
-      await page.addStyleTag({
-        content: `
-          html, body, #app, .app, .view, .editor-root {
-            width: ${WIDTH}px !important;
-            height: ${HEIGHT}px !important;
-            margin: 0 !important;
-            padding: 0 !important;
-            overflow: hidden !important;
-            background: #0E1726 !important;
-          }
-          .app > :not(.view),
-          .view-tools,
-          .tool-shot,
-          .tool-compass,
-          .legend,
-          .hover-tip,
-          .view-help,
-          .float-settings,
-          .model-pill {
-            display: none !important;
-          }
-        `,
-      });
+  /** 让页面打开蓝图：第一张走 ?id=，之后在同一页面里粘贴，省掉重新加载预览器和模型 */
+  private async openBlueprint(bp: CoverBlueprintState): Promise<Page> {
+    this.code = bp.blueprint;
+    if (this.browser && this.renderedSinceLaunch >= this.restartAfter) {
+      await this.close();
+    }
+    if (this.page && !this.page.isClosed()) {
+      await this.page.evaluate((code) => {
+        const w = window as unknown as CoverWindow;
+        w.__draw = false;
+        w.__built = false;
+        w.__previousPill = document.querySelector(".model-pill");
+        const clipboardData = new DataTransfer();
+        clipboardData.setData("text/plain", code);
+        document.dispatchEvent(
+          new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true })
+        );
+      }, bp.blueprint);
+      return this.page;
+    }
+    const page = await this.openPage();
+    this.page = page;
+    const response = await page.goto(buildEditorTargetUrl(this.editorUrl, bp.id), {
+      waitUntil: "domcontentloaded",
+      timeout: this.timeoutMs,
+    });
+    if (!response || response.status() >= 400) {
+      throw new Error(`editor HTTP ${response ? response.status() : "no response"}`);
+    }
+    return page;
+  }
 
-      // 等待蓝图解析并渲染出画布；若出现解析错误则提前退出
-      await page.waitForFunction(
-        () => {
-          if (document.querySelector(".app.loaded") && document.querySelector(".view-tools")) {
-            return true;
+  /** 等蓝图和真实模型就绪。模型加载失败时画面是方盒子，不能当封面，按失败重试 */
+  private async waitForModels(page: Page, deadline: number): Promise<void> {
+    let builtAt = 0;
+    for (;;) {
+      if (Date.now() > deadline) {
+        throw new Error(`render timeout (${this.timeoutMs}ms)`);
+      }
+      const state = await page.evaluate(
+        ({ width, height }) => {
+          const w = window as unknown as CoverWindow;
+          const error = document.querySelector(".open-error")?.textContent?.trim();
+          if (error) {
+            throw new Error(`editor parse error: ${error}`);
           }
-          const err = document.querySelector(".open-error, [role='alert']");
-          if (err && err.textContent && err.textContent.trim().length > 0) {
-            throw new Error(`editor parse error: ${err.textContent.trim()}`);
+          const canvas = document.querySelector("canvas");
+          if (canvas?.width !== width || canvas.height !== height) {
+            return null;
           }
-          return false;
-        },
-        undefined,
-        { timeout: remaining(), polling: 200 }
-      );
-
-      // 等真实模型加载完。加载失败时画面是方盒子，不能当封面，按失败重试
-      await page.waitForFunction(
-        () => {
-          const pill = document.querySelector<HTMLElement>(".model-pill");
-          if (pill?.classList.contains("failed")) {
+          // 蓝图搭好后跑一帧，预览器才开始加载模型
+          if (!w.__built) w.__runFrame();
+          const pill = Array.from(document.querySelectorAll<HTMLElement>(".model-pill")).pop();
+          if (!pill || pill === w.__previousPill) {
+            return null;
+          }
+          w.__built = true;
+          if (pill.classList.contains("failed") && !pill.hidden) {
             throw new Error("editor models failed to load");
           }
-          return !pill || pill.hidden;
+          return { loading: !pill.hidden, started: !!pill.querySelector("span")?.textContent };
         },
-        undefined,
-        { timeout: remaining(), polling: 250 }
+        { width: WIDTH, height: HEIGHT }
       );
-
-      // 触发俯视（T）并等待若干帧稳定
-      await page.evaluate(() => {
-        const btn = document.querySelector<HTMLButtonElement>('[aria-keyshortcuts="T"]');
-        if (btn) {
-          btn.click();
+      if (state) {
+        builtAt ||= Date.now();
+        // 模型都在缓存里时进度提示可能一次也不出现，等 3 秒没有动静就算完成
+        const done = state.started || Date.now() - builtAt > 3000;
+        const quiet = this.requestsInFlight <= 0 && Date.now() - this.lastRequestAt >= 300;
+        if (!state.loading && done && quiet) {
+          return;
         }
-      });
-      await page.evaluate(
-        () =>
-          new Promise<void>((resolve) => {
-            requestAnimationFrame(() =>
-              requestAnimationFrame(() =>
-                requestAnimationFrame(() =>
-                  requestAnimationFrame(() => setTimeout(resolve, 250))
-                )
-              )
-            );
-          })
-      );
-
-      // 确保仍在超时预算内
-      remaining();
-
-      const captured = await page.evaluate(
-        ({ width, height, maxBytes }) => {
-          const src = document.querySelector("canvas") as HTMLCanvasElement | null;
-          if (!src || src.width === 0 || src.height === 0) {
-            throw new Error("editor canvas missing or empty");
-          }
-
-          // 读取透明底 WebGL 画布像素用于估算建筑占比
-          const rawCanvas = document.createElement("canvas");
-          rawCanvas.width = width;
-          rawCanvas.height = height;
-          const rawCtx = rawCanvas.getContext("2d", { willReadFrequently: true });
-          if (!rawCtx) {
-            throw new Error("2d context unavailable");
-          }
-          rawCtx.clearRect(0, 0, width, height);
-          rawCtx.drawImage(src, 0, 0, width, height);
-          const imageData = rawCtx.getImageData(0, 0, width, height);
-
-          // 叠加深色背景并编码为 WebP，尽量控制在 120 KB 以内
-          const outCanvas = document.createElement("canvas");
-          outCanvas.width = width;
-          outCanvas.height = height;
-          const outCtx = outCanvas.getContext("2d");
-          if (!outCtx) {
-            throw new Error("2d context unavailable");
-          }
-          outCtx.fillStyle = "#0E1726";
-          outCtx.fillRect(0, 0, width, height);
-          outCtx.drawImage(src, 0, 0, width, height);
-
-          const qualities = [0.82, 0.72, 0.62, 0.52, 0.42];
-          let chosenDataUrl = "";
-          for (const q of qualities) {
-            const url = outCanvas.toDataURL("image/webp", q);
-            const comma = url.indexOf(",");
-            const b64Len = comma >= 0 ? url.length - comma - 1 : url.length;
-            const estBytes = Math.floor((b64Len * 3) / 4);
-            chosenDataUrl = url;
-            if (estBytes <= maxBytes) {
-              break;
-            }
-          }
-          if (!chosenDataUrl.startsWith("data:image/webp;base64,")) {
-            throw new Error("browser failed to encode image/webp");
-          }
-
-          // 将原始 RGBA 采样/直接回传（720*480*4 约 1.3MB，在 Node 端复用同一套覆盖率函数）
-          const bytes = imageData.data;
-          let binary = "";
-          const chunk = 0x8000;
-          for (let i = 0; i < bytes.length; i += chunk) {
-            binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
-          }
-          return {
-            webpBase64: chosenDataUrl.slice("data:image/webp;base64,".length),
-            rgbaBase64: btoa(binary),
-          };
-        },
-        { width: WIDTH, height: HEIGHT, maxBytes: MAX_WEBP_BYTES }
-      );
-
-      const webpBuffer = Buffer.from(captured.webpBase64, "base64");
-      const rgbaBuffer = Buffer.from(captured.rgbaBase64, "base64");
-      const rgba = new Uint8ClampedArray(
-        rgbaBuffer.buffer,
-        rgbaBuffer.byteOffset,
-        rgbaBuffer.byteLength
-      );
-      const coverage = estimateBuildingCoverage(rgba, WIDTH, HEIGHT);
-
-      this.renderedSinceLaunch += 1;
-      return { buffer: webpBuffer, coverage };
-    } finally {
-      await context.close().catch(() => {});
+      }
+      await new Promise((resolve) => setTimeout(resolve, 150));
     }
+  }
+
+  private async renderPage(bp: CoverBlueprintState): Promise<CoverRenderResult> {
+    const deadline = Date.now() + this.timeoutMs;
+    const page = await this.openBlueprint(bp);
+    await this.waitForModels(page, deadline);
+
+    const captured = await page.evaluate(
+      ({ width, height, maxBytes }) => {
+        const w = window as unknown as CoverWindow;
+        const topView = document.querySelector<HTMLButtonElement>('[aria-keyshortcuts="T"]');
+        const src = document.querySelector("canvas");
+        if (!topView || !src) {
+          throw new Error("editor view missing");
+        }
+        // 切到俯视并画一帧；画完立刻读，浏览器不会保留 WebGL 画布的内容
+        topView.click();
+        w.__draw = true;
+        w.__runFrame();
+
+        const copy = (background?: string) => {
+          const canvas = document.createElement("canvas");
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext("2d", { willReadFrequently: !background });
+          if (!ctx) {
+            throw new Error("2d context unavailable");
+          }
+          if (background) {
+            ctx.fillStyle = background;
+            ctx.fillRect(0, 0, width, height);
+          }
+          ctx.drawImage(src, 0, 0, width, height);
+          return { canvas, ctx };
+        };
+        // 透明底的像素用于估算建筑占比，深色底的编码成 WebP，尽量不超过 maxBytes
+        const raw = copy();
+        const out = copy("#0E1726");
+        w.__draw = false;
+        const prefix = "data:image/webp;base64,";
+        let webp = "";
+        for (const quality of [0.82, 0.72, 0.62, 0.52, 0.42]) {
+          webp = out.canvas.toDataURL("image/webp", quality);
+          if (((webp.length - prefix.length) * 3) / 4 <= maxBytes) break;
+        }
+        if (!webp.startsWith(prefix)) {
+          throw new Error("browser failed to encode image/webp");
+        }
+        const bytes = raw.ctx.getImageData(0, 0, width, height).data;
+        let binary = "";
+        const chunk = 0x8000;
+        for (let i = 0; i < bytes.length; i += chunk) {
+          binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+        }
+        return { webpBase64: webp.slice(prefix.length), rgbaBase64: btoa(binary) };
+      },
+      { width: WIDTH, height: HEIGHT, maxBytes: MAX_WEBP_BYTES }
+    );
+
+    const rgba = new Uint8ClampedArray(Buffer.from(captured.rgbaBase64, "base64"));
+    this.renderedSinceLaunch += 1;
+    if (bp.blueprint.length > FRESH_PAGE_ABOVE) {
+      await this.close();
+    }
+    return {
+      buffer: Buffer.from(captured.webpBase64, "base64"),
+      coverage: estimateBuildingCoverage(rgba, WIDTH, HEIGHT),
+    };
   }
 }
 
@@ -460,18 +515,14 @@ async function nextBackfillCandidate(
   storageRoot: string
 ): Promise<{ job: CoverJob; cursor: string } | null> {
   let cursor = await readBackfillCursor(queueRoot);
-  const batchSize = 50;
 
+  // 从新到旧：越新的越可能被看到
   while (true) {
     const rows = await prisma.blueprint.findMany({
-      where: cursor ? { id: { gt: cursor } } : undefined,
-      orderBy: { id: "asc" },
-      take: batchSize,
-      select: {
-        id: true,
-        blueprint: true,
-        no_layout: true,
-      },
+      where: cursor ? { id: { lt: cursor } } : undefined,
+      orderBy: { id: "desc" },
+      take: 50,
+      select: { id: true, no_layout: true, pic_list: true },
     });
     if (rows.length === 0) {
       return null;
@@ -479,12 +530,16 @@ async function nextBackfillCandidate(
 
     for (const row of rows) {
       cursor = row.id;
-      if (row.no_layout === true || !row.blueprint) {
-        await writeBackfillCursor(cursor, queueRoot);
-        continue;
-      }
-      const existing = await statObject(layoutKey(row.id), storageRoot);
-      if (existing) {
+      const needed =
+        row.no_layout !== true &&
+        !row.pic_list?.length &&
+        !(await statObject(layoutKey(row.id), storageRoot));
+      // 代码可能有几 MB，只取要画的这一张
+      const code = needed
+        ? (await prisma.blueprint.findUnique({ where: { id: row.id }, select: { blueprint: true } }))
+            ?.blueprint
+        : null;
+      if (!code) {
         await writeBackfillCursor(cursor, queueRoot);
         continue;
       }
@@ -493,11 +548,12 @@ async function nextBackfillCandidate(
         cursor,
         job: {
           id: row.id,
-          codeHash: hashBlueprintCode(row.blueprint),
+          codeHash: hashBlueprintCode(code),
           attempts: 0,
           createdAt: now,
           updatedAt: now,
           nextAttemptAt: now,
+          backfill: true,
         },
       };
     }
@@ -525,12 +581,42 @@ async function main(): Promise<void> {
   process.on("SIGTERM", onSignal);
   process.on("SIGINT", onSignal);
 
+  const prisma = new PrismaClient();
+  const lock = new CoverWorkerLock(prisma);
+  if (!(await lock.acquire())) {
+    console.log("[cover-worker] another worker is running, waiting...");
+    do {
+      await sleep(5000, () => stopping);
+      if (stopping) {
+        await prisma.$disconnect();
+        return;
+      }
+    } while (!(await lock.acquire()));
+  }
+  let lockedUntil = Date.now() + WORKER_LOCK_TTL_MS;
+  const renewTimer = setInterval(() => {
+    const startedAt = Date.now();
+    lock
+      .acquire()
+      .catch((e) => {
+        console.error("[cover-worker] lock renewal failed:", e);
+        // 数据库短暂连不上时，锁到期之前还是自己的
+        return Date.now() < lockedUntil ? null : false;
+      })
+      .then((held) => {
+        if (held === false) {
+          console.error("[cover-worker] lock lost, exiting");
+          process.exit(1);
+        }
+        if (held) lockedUntil = startedAt + WORKER_LOCK_TTL_MS;
+      });
+  }, WORKER_LOCK_TTL_MS / 4);
+
   const recovered = await recoverProcessingJobs(opts.queueRoot);
   if (recovered > 0) {
     console.log(`[cover-worker] recovered ${recovered} interrupted job(s)`);
   }
 
-  const prisma = new PrismaClient();
   const renderer = new CoverRenderer(
     opts.editorUrl,
     opts.renderTimeoutMs,
@@ -540,13 +626,15 @@ async function main(): Promise<void> {
   const getBlueprint = async (id: string): Promise<CoverBlueprintState | null> => {
     const row = await prisma.blueprint.findUnique({
       where: { id },
-      select: { id: true, blueprint: true, no_layout: true },
+      select: { id: true, blueprint: true, no_layout: true, pic_list: true },
     });
     return row;
   };
 
   let processed = 0;
   let backfillExhausted = !opts.backfill;
+  const served = new Map<string, number>();
+  let idleSince = Date.now();
 
   try {
     while (!stopping) {
@@ -555,7 +643,7 @@ async function main(): Promise<void> {
       }
 
       // 新任务始终优先于回填任务
-      const claimed = await claimNextPendingJob(opts.queueRoot, Date.now());
+      const claimed = await claimNextPendingJob(opts.queueRoot, Date.now(), served);
       if (claimed.job) {
         const outcome = await processCoverJob(claimed.job, {
           getBlueprint,
@@ -566,6 +654,7 @@ async function main(): Promise<void> {
         });
         processed += 1;
         console.log(`[cover-worker] job ${JSON.stringify(outcome)}`);
+        idleSince = Date.now();
         continue;
       }
 
@@ -580,6 +669,7 @@ async function main(): Promise<void> {
           continue;
         }
         // 先登记任务再推进游标，中途崩溃时由恢复流程接手，不会卡在同一张
+        const startedAt = Date.now();
         await startJob(candidate.job, opts.queueRoot);
         await writeBackfillCursor(candidate.cursor, opts.queueRoot);
         const outcome = await processCoverJob(candidate.job, {
@@ -592,8 +682,10 @@ async function main(): Promise<void> {
         processed += 1;
         console.log(`[cover-worker] backfill ${JSON.stringify(outcome)}`);
         if (!stopping && (opts.limit === null || processed < opts.limit)) {
-          await sleep(opts.backfillPauseMs, () => stopping);
+          // 画多久歇多久，补旧图只用一半时间，把 CPU 让给其他服务
+          await sleep(Math.max(opts.backfillPauseMs, Date.now() - startedAt), () => stopping);
         }
+        idleSince = Date.now();
         continue;
       }
 
@@ -601,6 +693,9 @@ async function main(): Promise<void> {
         break;
       }
 
+      if (Date.now() - idleSince > IDLE_CLOSE_MS) {
+        await renderer.close();
+      }
       const waitMs =
         claimed.nextReadyAt !== null
           ? Math.max(200, Math.min(IDLE_POLL_MS, claimed.nextReadyAt - Date.now()))
@@ -609,6 +704,8 @@ async function main(): Promise<void> {
     }
   } finally {
     await renderer.close();
+    clearInterval(renewTimer);
+    await lock.release().catch((e) => console.error("[cover-worker] lock release failed:", e));
     await prisma.$disconnect();
   }
 }

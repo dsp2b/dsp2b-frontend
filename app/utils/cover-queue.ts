@@ -8,6 +8,9 @@ const OBJECT_ID_RE = /^[0-9a-fA-F]{24}$/;
 const SHA256_HEX_RE = /^[0-9a-f]{64}$/;
 
 export const MAX_COVER_ATTEMPTS = 3;
+// 代码更长的蓝图不画，用图标封面。300 KB 的已经要占约 1.8 GB 内存，600 KB 的会把 2 GB 上限
+// 挤满，整个服务卡住。线上 3064 张里有 111 张超过
+export const MAX_RENDER_CODE_LENGTH = 300 * 1024;
 // 重试间隔递增：第 1 次失败后等 10s，第 2 次失败后等 30s，第 3 次失败写入失败记录
 export const DEFAULT_RETRY_DELAYS_MS: readonly number[] = [10_000, 30_000];
 
@@ -27,6 +30,10 @@ export type CoverJob = {
   updatedAt: number;
   nextAttemptAt: number;
   lastError?: string;
+  /** 发布者，用来在多人之间轮流 */
+  owner?: string;
+  /** 给旧蓝图补图的任务，排在所有新发布的后面 */
+  backfill?: boolean;
 };
 
 export type CoverFailureRecord = {
@@ -50,6 +57,7 @@ export type CoverBlueprintState = {
   id: string;
   blueprint: string;
   no_layout?: boolean | null;
+  pic_list?: readonly string[] | null;
 };
 
 export type CoverRenderResult = {
@@ -59,7 +67,8 @@ export type CoverRenderResult = {
 
 export type ProcessCoverJobOutcome =
   | { status: "stored"; id: string; coverage: number }
-  | { status: "skipped"; id: string; reason: "deleted" | "no_layout" | "stale" }
+  | { status: "skipped"; id: string; reason: "deleted" | "no_layout" | "uploaded" | "stale" }
+  | { status: "too_large"; id: string }
   | { status: "too_sparse"; id: string; coverage: number }
   | { status: "retry"; id: string; attempts: number; nextAttemptAt: number; reason: string }
   | { status: "failed"; id: string; attempts: number; reason: string };
@@ -94,6 +103,22 @@ async function writeJsonAtomic(filePath: string, data: unknown): Promise<void> {
   const tmp = `${filePath}.tmp-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   await fsp.writeFile(tmp, JSON.stringify(data), "utf8");
   await fsp.rename(tmp, filePath);
+}
+
+/** 文件已存在时不覆盖：硬链接在目标存在时会失败，检查和写入之间没有空隙 */
+async function writeJsonIfAbsent(filePath: string, data: unknown): Promise<void> {
+  const tmp = `${filePath}.tmp-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  await fsp.mkdir(path.dirname(filePath), { recursive: true });
+  await fsp.writeFile(tmp, JSON.stringify(data), "utf8");
+  try {
+    await fsp.link(tmp, filePath);
+  } catch (e: unknown) {
+    if ((e as { code?: string } | null)?.code !== "EEXIST") {
+      throw e;
+    }
+  } finally {
+    await unlinkIfExists(tmp);
+  }
 }
 
 async function unlinkIfExists(filePath: string): Promise<void> {
@@ -145,7 +170,7 @@ async function readJsonSafe<T>(filePath: string): Promise<T | null> {
 export async function enqueueCover(
   id: string,
   codeOrHash: string,
-  options?: { root?: string; now?: () => number }
+  options?: { root?: string; now?: () => number; owner?: string }
 ): Promise<void> {
   try {
     if (!OBJECT_ID_RE.test(id) || typeof codeOrHash !== "string" || codeOrHash.length === 0) {
@@ -160,6 +185,7 @@ export async function enqueueCover(
       createdAt: ts,
       updatedAt: ts,
       nextAttemptAt: ts,
+      ...(options?.owner ? { owner: options.owner } : {}),
     };
     await writeJsonAtomic(path.join(pendingDir(root), `${id}.json`), job);
     await unlinkIfExists(path.join(failedDir(root), `${id}.json`));
@@ -237,15 +263,13 @@ async function recordFailedAttempt(
   }
 
   const nextAttemptAt = ts + delayFor(attempts);
-  if (!superseded) {
-    await writeJsonAtomic(pendPath, {
-      ...job,
-      attempts,
-      updatedAt: ts,
-      nextAttemptAt,
-      lastError: reason,
-    });
-  }
+  await writeJsonIfAbsent(pendPath, {
+    ...job,
+    attempts,
+    updatedAt: ts,
+    nextAttemptAt,
+    lastError: reason,
+  });
   await unlinkIfExists(procPath);
   return { status: "retry", id: job.id, attempts, nextAttemptAt, reason };
 }
@@ -280,11 +304,14 @@ export async function recoverProcessingJobs(
 }
 
 /**
- * 领取一个已到执行时间的待处理任务（按入队时间先后），原子移动到 processing/。
+ * 领取一个已到执行时间的待处理任务，原子移动到 processing/。
+ * 顺序：新发布的先于补旧图的；发布者之间轮流（最久没轮到的先来），有人一次发布上千张也不会
+ * 堵住别人；同一个人按入队时间。served 记录每个发布者上次轮到的时间，由调用方保存。
  */
 export async function claimNextPendingJob(
   root: string = defaultCoverQueueRoot(),
-  nowMs: number = Date.now()
+  nowMs: number = Date.now(),
+  served: Map<string, number> = new Map()
 ): Promise<{ job: CoverJob | null; nextReadyAt: number | null }> {
   const pendDir = pendingDir(root);
   const procDir = processingDir(root);
@@ -296,8 +323,11 @@ export async function claimNextPendingJob(
   const ready: { file: string; job: CoverJob }[] = [];
   let nextReadyAt: number | null = null;
 
-  for (const file of files) {
-    const job = await readJsonSafe<CoverJob>(path.join(pendDir, file));
+  const jobs = await Promise.all(
+    files.map((file) => readJsonSafe<CoverJob>(path.join(pendDir, file)))
+  );
+  for (const [i, file] of files.entries()) {
+    const job = jobs[i];
     if (!job || !OBJECT_ID_RE.test(job.id) || typeof job.codeHash !== "string") {
       await unlinkIfExists(path.join(pendDir, file));
       continue;
@@ -313,7 +343,14 @@ export async function claimNextPendingJob(
     return { job: null, nextReadyAt };
   }
 
-  ready.sort((a, b) => a.job.createdAt - b.job.createdAt || a.job.id.localeCompare(b.job.id));
+  const lastServed = (job: CoverJob) => (job.owner && served.get(job.owner)) || 0;
+  ready.sort(
+    (a, b) =>
+      Number(a.job.backfill ?? false) - Number(b.job.backfill ?? false) ||
+      lastServed(a.job) - lastServed(b.job) ||
+      a.job.createdAt - b.job.createdAt ||
+      a.job.id.localeCompare(b.job.id)
+  );
   await fsp.mkdir(procDir, { recursive: true });
 
   for (const item of ready) {
@@ -321,7 +358,11 @@ export async function claimNextPendingJob(
     const dst = path.join(procDir, item.file);
     try {
       await fsp.rename(src, dst);
-      return { job: item.job, nextReadyAt };
+      if (item.job.owner) {
+        served.set(item.job.owner, nowMs);
+      }
+      // 读取之后、移动之前可能又保存过一次，以移动过来的内容为准
+      return { job: (await readJsonSafe<CoverJob>(dst)) ?? item.job, nextReadyAt };
     } catch (e: unknown) {
       if ((e as { code?: string } | null)?.code === "ENOENT") {
         continue;
@@ -353,20 +394,49 @@ export async function processCoverJob(
   const procPath = path.join(processingDir(root), `${job.id}.json`);
   const failPath = path.join(failedDir(root), `${job.id}.json`);
 
-  // 渲染前校验，避免为已删/过期/禁用布局图的蓝图白费渲染时间
+  /** 不需要布局图时返回原因；停用布局图的顺便删掉旧图 */
+  const skipReason = async (bp: CoverBlueprintState | null) => {
+    if (!bp) return "deleted";
+    if (bp.no_layout === true) {
+      await removeObject(layoutKey(job.id), storageRoot);
+      return "no_layout";
+    }
+    // 有上传图时用不到布局图。已有的不删：代码没变，删完上传图后还能直接用
+    return bp.pic_list?.length ? "uploaded" : null;
+  };
+
+  // 渲染前校验，避免为用不到布局图的蓝图白费渲染时间
   const before = await deps.getBlueprint(job.id);
-  if (!before) {
+  const skipBefore = await skipReason(before);
+  if (!before || skipBefore) {
     await unlinkIfExists(procPath);
-    return { status: "skipped", id: job.id, reason: "deleted" };
+    return { status: "skipped", id: job.id, reason: skipBefore ?? "deleted" };
   }
-  if (before.no_layout === true) {
-    await removeObject(layoutKey(job.id), storageRoot);
-    await unlinkIfExists(procPath);
-    return { status: "skipped", id: job.id, reason: "no_layout" };
-  }
-  if (hashBlueprintCode(before.blueprint) !== job.codeHash) {
+  const codeHash = hashBlueprintCode(before.blueprint);
+  // 代码又改过：新任务还在排队就让它来画；没有新任务时直接画现在的代码，不能丢下不管
+  if (
+    codeHash !== job.codeHash &&
+    (await fileExists(path.join(pendingDir(root), `${job.id}.json`)))
+  ) {
     await unlinkIfExists(procPath);
     return { status: "skipped", id: job.id, reason: "stale" };
+  }
+
+  const recordFailure = (reason: string, coverage?: number) =>
+    writeJsonAtomic(failPath, {
+      id: job.id,
+      codeHash,
+      reason,
+      attempts: job.attempts + 1,
+      failedAt: nowFn(),
+      createdAt: job.createdAt,
+      ...(coverage === undefined ? {} : { coverage }),
+    } satisfies CoverFailureRecord);
+
+  if (before.blueprint.length > MAX_RENDER_CODE_LENGTH) {
+    await recordFailure("too large");
+    await unlinkIfExists(procPath);
+    return { status: "too_large", id: job.id };
   }
 
   let result: CoverRenderResult;
@@ -384,34 +454,20 @@ export async function processCoverJob(
 
   // 写入图片前再次校验数据库状态，确保旧代码渲染结果不会覆盖新代码
   const after = await deps.getBlueprint(job.id);
-  if (!after) {
+  const skipAfter = await skipReason(after);
+  if (!after || skipAfter) {
     await unlinkIfExists(procPath);
-    return { status: "skipped", id: job.id, reason: "deleted" };
+    return { status: "skipped", id: job.id, reason: skipAfter ?? "deleted" };
   }
-  if (after.no_layout === true) {
-    await removeObject(layoutKey(job.id), storageRoot);
-    await unlinkIfExists(procPath);
-    return { status: "skipped", id: job.id, reason: "no_layout" };
-  }
-  if (hashBlueprintCode(after.blueprint) !== job.codeHash) {
+  if (hashBlueprintCode(after.blueprint) !== codeHash) {
     await unlinkIfExists(procPath);
     return { status: "skipped", id: job.id, reason: "stale" };
   }
 
   if (isLayoutTooSparse(result.coverage)) {
-    const ts = nowFn();
     // 过于稀疏时不存图，并清除旧代码遗留的旧布局图
     await removeObject(layoutKey(job.id), storageRoot);
-    const record: CoverFailureRecord = {
-      id: job.id,
-      codeHash: job.codeHash,
-      reason: "too sparse",
-      attempts: job.attempts + 1,
-      failedAt: ts,
-      createdAt: job.createdAt,
-      coverage: result.coverage,
-    };
-    await writeJsonAtomic(failPath, record);
+    await recordFailure("too sparse", result.coverage);
     await unlinkIfExists(procPath);
     return { status: "too_sparse", id: job.id, coverage: result.coverage };
   }

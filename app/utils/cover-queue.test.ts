@@ -10,11 +10,13 @@ import {
   estimateBuildingCoverage,
   getCoverQueueStatus,
   hashBlueprintCode,
+  MAX_RENDER_CODE_LENGTH,
   processCoverJob,
   readBackfillCursor,
   readFailureRecord,
   recoverProcessingJobs,
   removeCover,
+  startJob,
   writeBackfillCursor,
   type CoverBlueprintState,
 } from "./cover-queue.ts";
@@ -364,6 +366,116 @@ test("总让进程崩溃的任务：恢复时计入次数，第 3 次后写失�
     const rec = await readFailureRecord(ID_1, env.queueRoot);
     assert.equal(rec?.attempts, 3);
     assert.equal(rec?.reason, "worker interrupted");
+  } finally {
+    await env.cleanup();
+  }
+});
+
+test("领取顺序：发布者之间轮流，补旧图的任务排最后", async () => {
+  const env = await makeTempEnv();
+  try {
+    const id = (n: number) => n.toString(16).padStart(24, "0");
+    const opts = (now: number, owner?: string) => ({ root: env.queueRoot, now: () => now, owner });
+    // 补旧图的任务失败后也会回到 pending，入队最早
+    await fsp.mkdir(path.join(env.queueRoot, "pending"), { recursive: true });
+    await fsp.writeFile(
+      path.join(env.queueRoot, "pending", `${id(99)}.json`),
+      JSON.stringify({ id: id(99), codeHash: "x", attempts: 1, createdAt: 1, updatedAt: 1, nextAttemptAt: 1, backfill: true })
+    );
+    for (const n of [1, 2, 3, 4]) await enqueueCover(id(n), "BLUEPRINT:x", opts(10 + n, "bulk"));
+    await enqueueCover(id(5), "BLUEPRINT:x", opts(50, "alice"));
+    await enqueueCover(id(6), "BLUEPRINT:x", opts(51, "bob"));
+
+    const served = new Map<string, number>();
+    const order: string[] = [];
+    for (let now = 100; ; now++) {
+      const { job } = await claimNextPendingJob(env.queueRoot, now, served);
+      if (!job) break;
+      order.push(job.id);
+    }
+    assert.deepEqual(order, [1, 5, 6, 2, 3, 4, 99].map(id));
+  } finally {
+    await env.cleanup();
+  }
+});
+
+test("领取后代码又改过：新任务在排队就跳过，没有新任务就画现在的代码，不会丢", async () => {
+  const env = await makeTempEnv();
+  try {
+    const rendered: string[] = [];
+    const deps = {
+      getBlueprint: async () => ({ id: ID_1, blueprint: "BLUEPRINT:v2" }),
+      render: async (bp: CoverBlueprintState) => {
+        rendered.push(bp.blueprint);
+        return { buffer: Buffer.from("img"), coverage: 0.2 };
+      },
+      root: env.queueRoot,
+      storageRoot: env.storageRoot,
+    };
+    await enqueueCover(ID_1, "BLUEPRINT:v1", { root: env.queueRoot, now: () => 1 });
+    const old = (await claimNextPendingJob(env.queueRoot, 2)).job!;
+    await enqueueCover(ID_1, "BLUEPRINT:v2", { root: env.queueRoot, now: () => 3 });
+    assert.deepEqual(await processCoverJob(old, deps), { status: "skipped", id: ID_1, reason: "stale" });
+    assert.deepEqual(rendered, []);
+
+    const latest = (await claimNextPendingJob(env.queueRoot, 4)).job!;
+    assert.equal((await processCoverJob({ ...latest, codeHash: old.codeHash }, deps)).status, "stored");
+    assert.deepEqual(rendered, ["BLUEPRINT:v2"]);
+  } finally {
+    await env.cleanup();
+  }
+});
+
+test("渲染失败时，期间新入队的任务不会被旧任务的重试覆盖", async () => {
+  const env = await makeTempEnv();
+  try {
+    await enqueueCover(ID_1, "BLUEPRINT:v1", { root: env.queueRoot, now: () => 1 });
+    const { job } = await claimNextPendingJob(env.queueRoot, 2);
+    await processCoverJob(job!, {
+      getBlueprint: async () => ({ id: ID_1, blueprint: "BLUEPRINT:v1" }),
+      render: async () => {
+        await enqueueCover(ID_1, "BLUEPRINT:v2", { root: env.queueRoot, now: () => 3 });
+        throw new Error("boom");
+      },
+      root: env.queueRoot,
+      storageRoot: env.storageRoot,
+      now: () => 4,
+    });
+    const next = (await claimNextPendingJob(env.queueRoot, 5)).job!;
+    assert.equal(next.codeHash, hashBlueprintCode("BLUEPRINT:v2"));
+    assert.equal(next.attempts, 0);
+    assert.deepEqual(await fsp.readdir(path.join(env.queueRoot, "pending")), [], "不留临时文件");
+  } finally {
+    await env.cleanup();
+  }
+});
+
+test("不用画的不启动渲染：有上传图时保留已有布局图；代码过大时记失败", async () => {
+  const env = await makeTempEnv();
+  try {
+    const run = async (bp: CoverBlueprintState) => {
+      const job = { id: bp.id, codeHash: hashBlueprintCode(bp.blueprint), attempts: 0, createdAt: 1, updatedAt: 1, nextAttemptAt: 1 };
+      await startJob(job, env.queueRoot);
+      const outcome = await processCoverJob(job, {
+        getBlueprint: async () => bp,
+        render: async () => assert.fail("不该渲染"),
+        root: env.queueRoot,
+        storageRoot: env.storageRoot,
+      });
+      assert.equal((await getCoverQueueStatus(env.queueRoot)).processing, 0);
+      return outcome;
+    };
+    await putObject(layoutKey(ID_1), Buffer.from("img"), env.storageRoot);
+    assert.deepEqual(await run({ id: ID_1, blueprint: "BLUEPRINT:x", pic_list: ["a.png"] }), {
+      status: "skipped",
+      id: ID_1,
+      reason: "uploaded",
+    });
+    assert.ok(await statObject(layoutKey(ID_1), env.storageRoot));
+
+    const huge = "x".repeat(MAX_RENDER_CODE_LENGTH + 1);
+    assert.deepEqual(await run({ id: ID_2, blueprint: huge }), { status: "too_large", id: ID_2 });
+    assert.equal((await readFailureRecord(ID_2, env.queueRoot))?.reason, "too large");
   } finally {
     await env.cleanup();
   }

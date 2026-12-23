@@ -32,6 +32,7 @@ import {
   defaultStorageRoot,
   enqueueCover,
   hashBlueprintCode,
+  removeCover,
 } from "~/utils/cover-queue";
 import { detectBlueprint, type ParsedBlueprintInput } from "~/utils/detect";
 import {
@@ -646,20 +647,20 @@ export async function saveBlueprint(
     notifyCollectionUpdate(cid, savedId);
   }
 
-  // noLayout 为 true 时不删已有布局图文件，只靠标记控制展示，方便“改用布局图”立刻生效
+  // 代码变了，旧布局图对不上新蓝图，先删掉，重画好之前显示图标
+  if (codeChanged) {
+    await removeCover(savedId);
+  }
+  // 只有没上传图、也没停用布局图时才生成。停用时不删已有的图，“改用布局图”能立刻生效；
+  // 以后删光上传图再保存时，会在这里补画
   let enqueued = false;
-  if (nextNoLayout !== true) {
-    const codeIsNew = isCreate || codeChanged;
-    if (codeIsNew) {
-      await enqueueCover(savedId, value.code);
-      enqueued = true;
-    } else {
-      const existingLayout = await layoutUrl(savedId, defaultStorageRoot());
-      if (!existingLayout) {
-        await enqueueCover(savedId, value.code);
-        enqueued = true;
-      }
-    }
+  if (
+    nextNoLayout !== true &&
+    value.pics.length === 0 &&
+    (isCreate || codeChanged || !(await layoutUrl(savedId, defaultStorageRoot())))
+  ) {
+    await enqueueCover(savedId, value.code, { owner: user.id });
+    enqueued = true;
   }
 
   return {

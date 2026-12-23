@@ -26,16 +26,16 @@ pnpm run cover-worker
 # 处理当前队列后退出
 node scripts/cover-worker.ts --once
 
-# 批量补全旧蓝图布局图（按 id 游标断点续跑，新任务优先，可用 --limit 限制张数）
+# 批量补全旧蓝图布局图（从新到旧，断点续跑，新任务优先，可用 --limit 限制张数）
 node scripts/cover-worker.ts --backfill --limit 50
 
 # 查看队列统计与最近失败记录
 node scripts/cover-worker.ts --status
 ```
 
-线上补全旧蓝图：把 `deploy/helm/values.yaml` 的 `coverWorker.backfill` 设为 `true` 再部署，常驻进程会在空闲时逐张补图。不要在容器里另开一个 `--backfill` 进程，两个浏览器会超出内存上限。补完后要重新扫描一遍，删除 `/data/cover-jobs/backfill-cursor.json`。
+线上补全旧蓝图：把 `deploy/helm/values.yaml` 的 `coverWorker.backfill` 设为 `true` 再部署，常驻进程会在空闲时逐张补图，画多久歇多久。只有没上传图、也没停用布局图的蓝图才画。同时只有一个进程能干活（锁在 MongoDB 的 `worker_lock` 里），另开的会一直等。补完后要重新扫描一遍，删除 `/data/cover-jobs/backfill-cursor.json`。
 
-失败达到 3 次或建筑占比低于 1%（`too sparse`）的记录存放在 `/data/cover-jobs/failed/<blueprint_id>.json`。
+失败达到 3 次、建筑占比低于 1%（`too sparse`）或代码超过 300 KB（`too large`，内存不够画）的记录存放在 `/data/cover-jobs/failed/<blueprint_id>.json`。
 
 ## 帮助我们翻译
 
