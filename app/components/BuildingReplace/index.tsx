@@ -5,7 +5,7 @@ import {
   type ReactNode,
 } from "react";
 import { useTranslation } from "react-i18next";
-import copy from "copy-to-clipboard";
+import { retryCopyBlueprintCode } from "~/components/BlueprintCard/copy";
 import { notify } from "~/components/layout/notify";
 import {
   ArrowLeftIcon,
@@ -77,14 +77,6 @@ interface Picking {
   group: ReplaceGroup;
   index: number;
   field: PickField;
-}
-
-async function copyText(text: string): Promise<boolean> {
-  try {
-    return await copy(text);
-  } catch {
-    return false;
-  }
 }
 
 function itemKey(group: ReplaceGroup, item: ReplaceItem): number {
@@ -302,6 +294,10 @@ export function BuildingReplace({
         return { source: cleanSource, target: cleanTarget };
       });
 
+  // 写入剪贴板成功才上报一次复制；失败或只是手动复制不计数
+  const copyResult = async (code: string) =>
+    (await retryCopyBlueprintCode(blueprintId, code)).ok;
+
   const handleSubmit = async () => {
     if (submitting || !canSubmit(state)) return;
     setSubmitting(true);
@@ -350,7 +346,7 @@ export function BuildingReplace({
         return;
       }
       setResultCode(code);
-      if (await copyText(code)) {
+      if (await copyResult(code)) {
         notify.success(t("success_toast"));
         setSubmitting(false);
         closeCleanly();
@@ -582,7 +578,7 @@ export function BuildingReplace({
               type="button"
               onClick={() => {
                 if (!resultCode) return;
-                void copyText(resultCode).then((ok) => {
+                void copyResult(resultCode).then((ok) => {
                   if (ok) {
                     notify.success(t("success_toast"));
                     closeCleanly();

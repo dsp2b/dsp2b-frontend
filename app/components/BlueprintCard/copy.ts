@@ -147,7 +147,7 @@ export async function copyBlueprintCode(
 }
 
 /**
- * 兜底弹窗中的「再复制一次」：在当前点击手势里直接使用内存中的代码写入剪贴板，成功后计数 +1。
+ * 代码已在手边时直接写入剪贴板，成功后计数 +1：兜底弹窗的「再复制一次」和替换后复制用。
  */
 export async function retryCopyBlueprintCode(
   id: string,

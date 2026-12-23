@@ -207,14 +207,7 @@ export async function action({ request, params }: ActionFunctionArgs) {
               { status: 502 }
             );
           }
-          await prisma.blueprint.update({
-            where: { id: blueprint.id },
-            data: {
-              copy_count: {
-                increment: 1,
-              },
-            },
-          });
+          // 这里不计数：前端写入剪贴板成功后再用 action=copy 上报
           return json({
             code: 0,
             msg: "success",
