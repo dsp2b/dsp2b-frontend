@@ -27,16 +27,17 @@ export class AuthorizationError extends Error {
 const dummyPasswordHash = bcrypt.hashSync(randomBytes(16).toString("hex"), 10);
 
 // 核对密码。第三方登录的账号没有密码（哈希为空）：不能匹配，也不能抛错
-export function checkPassword(
+// 用异步比较：在线程池里算，不会卡住同时进行的其他请求
+export async function checkPassword(
   stored: string | null | undefined,
   plain: string
-): boolean {
+): Promise<boolean> {
   if (!stored) {
-    bcrypt.compareSync(plain, dummyPasswordHash);
+    await bcrypt.compare(plain, dummyPasswordHash);
     return false;
   }
   try {
-    return bcrypt.compareSync(plain, stored);
+    return await bcrypt.compare(plain, stored);
   } catch {
     return false;
   }

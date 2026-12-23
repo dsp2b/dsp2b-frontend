@@ -85,6 +85,9 @@ model limit_record {
   action     String
   param      String
   createtime DateTime @default(now()) @db.Timestamp
+
+  // 登录失败、发验证码按 IP 计数，每次登录都要查
+  @@index([action, param, createtime])
 }
 
 model blueprint {
@@ -166,6 +169,7 @@ model blueprint_product {
   rate         Float?
 
   @@index([item_id])
+  @@index([blueprint_id])
 }
 
 model blueprint_collection {

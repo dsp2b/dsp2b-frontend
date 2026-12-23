@@ -10,6 +10,7 @@ import {
   checkPassword,
   newPasswordFields,
 } from "~/services/auth.server";
+import { type AttemptLimit, LimitSvc } from "~/services/limit.server";
 import { UserSvc } from "~/services/user.server.ts";
 import {
   type AuthField,
@@ -25,6 +26,7 @@ import {
   validateResetInput,
   validateSendCodeInput,
 } from "~/utils/account-input";
+import { clientIp } from "~/utils/client-ip";
 import { checkSameOrigin } from "~/utils/csrf.server";
 import { json, success } from "~/utils/httputils";
 import { ossFileUrl } from "~/utils/utils.server";
@@ -50,6 +52,19 @@ const FIELD_ORDER: readonly AuthField[] = [
   "password",
 ];
 
+// 按“IP + 用户名”计数：网吧、校园网里很多人共用一个 IP，互不影响
+const LOGIN_LIMIT: AttemptLimit = {
+  action: "login_fail",
+  windowSeconds: 15 * 60,
+  max: 10,
+};
+// 只能按 IP 计数。每个邮箱另有 60 秒间隔；窗口短，共用 IP 的人碰到上限也很快恢复
+const SEND_CODE_LIMIT: AttemptLimit = {
+  action: "send_code",
+  windowSeconds: 10 * 60,
+  max: 20,
+};
+
 const INPUT_ERROR_TO_CODE: Record<InputErrorKey, number> = {
   email_invalid: ErrUser.EmailInvalid,
   email_domain_not_allowed: ErrUser.RequestRegisterEmailSuffixNotAllow,
@@ -74,7 +89,8 @@ function mapInputErrors(keys: FieldErrorKeys): FieldErrorCodes {
 function buildFieldErrorResponse(
   t: TFunction,
   fieldCodes: FieldErrorCodes,
-  interpolation?: Partial<Record<AuthField, Record<string, unknown>>>
+  interpolation?: Partial<Record<AuthField, Record<string, unknown>>>,
+  status = 400
 ): Response {
   const fieldErrors: FieldErrorMessages = {};
   let primaryCode = -1;
@@ -98,7 +114,16 @@ function buildFieldErrorResponse(
       msg: primaryMsg || t("-1"),
       fieldErrors,
     },
-    { status: 400 }
+    { status }
+  );
+}
+
+function tooManyAttempts(t: TFunction, field: AuthField, rule: AttemptLimit): Response {
+  return buildFieldErrorResponse(
+    t,
+    { [field]: ErrUser.LimitTooMany },
+    { [field]: { minutes: rule.windowSeconds / 60 } },
+    429
   );
 }
 
@@ -249,6 +274,7 @@ async function refundVerifyCodeAttempt(record: ClaimedVerifyCode) {
 }
 
 async function handleSendCode(
+  request: Request,
   body: Record<string, unknown>,
   locale: string,
   t: TFunction
@@ -263,6 +289,12 @@ async function handleSendCode(
   );
   if (Object.keys(fieldCodes).length > 0) {
     return buildFieldErrorResponse(t, fieldCodes);
+  }
+
+  // 取不到地址时不限制：宁可放过，也不让所有人共用一个名额
+  const ip = clientIp(request);
+  if (ip && !(await LimitSvc.take(SEND_CODE_LIMIT, [ip]))) {
+    return tooManyAttempts(t, "email", SEND_CODE_LIMIT);
   }
 
   const { normalized: normalizedEmail } = normalizeEmail(body.email);
@@ -595,16 +627,22 @@ async function handleLogin(
   const username = (body.username as string).trim();
   const password = body.password as string;
 
+  const attempt = [clientIp(request) ?? "unknown", username];
+  if (!(await LimitSvc.take(LOGIN_LIMIT, attempt))) {
+    return tooManyAttempts(t, "password", LOGIN_LIMIT);
+  }
+
   const user = await prisma.user.findUnique({
     where: { username },
     select: { id: true, username: true, avatar: true, password: true },
   });
 
   // 用户名不存在和密码错误都跑一次密码比对，并返回完全相同的错误
-  const passwordMatches = checkPassword(user?.password, password);
+  const passwordMatches = await checkPassword(user?.password, password);
   if (!user || !passwordMatches) {
     return buildFieldErrorResponse(t, { password: ErrUser.LoginFailed });
   }
+  await LimitSvc.reset(LOGIN_LIMIT, attempt);
 
   const setCookie = await authenticator.commitUserSession(
     request,
@@ -653,7 +691,7 @@ export async function action({ request }: ActionFunctionArgs) {
 
   switch (body.action) {
     case "sendCode":
-      return handleSendCode(body, locale, t);
+      return handleSendCode(request, body, locale, t);
     case "register":
       return handleRegister(request, body, t);
     case "reset":

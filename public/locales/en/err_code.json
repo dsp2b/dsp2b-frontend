@@ -12,7 +12,7 @@
   "1009": "Username must be 4–20 bytes",
   "1010": "Username is already taken",
   "1011": "Too many requests. Wait a moment and try again.",
-  "1012": "Too many frequent actions!",
+  "1012": "Too many attempts. Try again in {{minutes}} minutes",
   "1013": "This email is already registered. Log in or reset your password.",
   "1014": "Log in first",
   "1015": "Discord bound",

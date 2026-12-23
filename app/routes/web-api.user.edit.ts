@@ -149,7 +149,7 @@ async function handlePassword(
       }
 
       // 没有密码的第三方账号可以直接设置密码
-      if (m.password && !checkPassword(m.password, parsed.currentPassword)) {
+      if (m.password && !(await checkPassword(m.password, parsed.currentPassword))) {
         const msg = t(String(ErrUser.PasswordIsWrong));
         return json(
           {
