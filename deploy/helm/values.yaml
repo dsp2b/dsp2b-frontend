@@ -119,7 +119,7 @@ coverWorker:
     tag: ''
   # 给没有封面图（没上传图也没布局图）的旧蓝图逐张补图，从新到旧，画多久歇多久；
   # 进度写在 /data/cover-jobs，重启后接着补，新任务优先
-  backfill: false
+  backfill: true
   editorUrl: 'https://dsp2b.github.io/dsp_blueprint_editor/'
   shmSizeLimit: 512Mi
   resources:
