@@ -212,7 +212,7 @@ input[type="search"]:not([role="combobox"])::-webkit-search-cancel-button {
 	.cv-auto-card {
 		content-visibility: auto;
 		overflow-clip-margin: 4px;
-		contain-intrinsic-size: auto 360px;
+		contain-intrinsic-size: auto 315px;
 	}
 
 	/* 手机单列布局首屏外的卡片同样跳过，桌面端前 6 张在首屏内不启用 */
@@ -220,7 +220,11 @@ input[type="search"]:not([role="combobox"])::-webkit-search-cancel-button {
 		.cv-auto-card-mobile {
 			content-visibility: auto;
 			overflow-clip-margin: 4px;
-			contain-intrinsic-size: auto 360px;
+			contain-intrinsic-size: auto 365px;
+		}
+
+		.cv-auto-card {
+			contain-intrinsic-size: auto 365px;
 		}
 	}
 
@@ -239,7 +243,12 @@ input[type="search"]:not([role="combobox"])::-webkit-search-cancel-button {
 
 	/* 卡片复制按钮共用样式，与 Button(outline, sm) 外观一致，减少列表页 40 份重复长 class 与组件开销 */
 	.bp-copy-btn {
-		@apply ml-auto inline-flex h-8 max-md:h-11 shrink-0 items-center justify-center gap-1.5 rounded-[min(var(--radius-md),12px)] border border-input bg-transparent bg-clip-padding px-2.5 text-[0.8rem] font-medium whitespace-nowrap text-foreground transition-all outline-none select-none hover:border-primary hover:bg-muted hover:text-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 active:translate-y-px disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50 data-busy:cursor-wait data-busy:opacity-100! [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-3.5;
+		@apply inline-flex h-8 max-md:h-11 shrink-0 items-center justify-center gap-1.5 rounded-[min(var(--radius-md),12px)] border border-input bg-transparent bg-clip-padding px-2.5 text-[0.8rem] font-medium whitespace-nowrap text-foreground transition-all outline-none select-none hover:border-primary hover:bg-muted hover:text-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 active:translate-y-px disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50 data-busy:cursor-wait data-busy:opacity-100! [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-3.5;
+	}
+
+	/* 卡片点赞按钮：手机上点按区域不小于 44px */
+	.bp-like-btn {
+		@apply ml-auto inline-flex h-8 max-md:h-11 max-md:min-w-11 shrink-0 cursor-pointer items-center justify-center gap-1 rounded-md px-2 text-xs text-muted-foreground transition-colors outline-none select-none hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 aria-pressed:text-primary;
 	}
 
 	/* 物品图标底板（单页出现 150+ 次），抽为单类减小首屏 HTML */

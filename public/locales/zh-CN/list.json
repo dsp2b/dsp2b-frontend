@@ -55,6 +55,8 @@
   "copy_fallback_download_hint_mobile": "传到电脑，放进 文档\\Dyson Sphere Program\\Blueprint",
   "copy_fallback_download_btn": "下载 .txt",
   "likes_aria": "{{count}} 个赞",
+  "like_aria": "给 {{title}} 点赞，已有 {{count}} 个赞",
+  "like_failed": "点赞失败，请稍后重试",
   "col_cover": "封面",
   "col_blueprint": "蓝图",
   "col_outputs": "每分钟产出",

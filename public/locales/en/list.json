@@ -55,6 +55,8 @@
   "copy_fallback_download_hint_mobile": "Transfer to PC and place it in Documents\\Dyson Sphere Program\\Blueprint",
   "copy_fallback_download_btn": "Download .txt",
   "likes_aria": "{{count}} likes",
+  "like_aria": "Like {{title}}, {{count}} likes",
+  "like_failed": "Could not update like. Try again.",
   "col_cover": "Cover",
   "col_blueprint": "Blueprint",
   "col_outputs": "Makes /min",

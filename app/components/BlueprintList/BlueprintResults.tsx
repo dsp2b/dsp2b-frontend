@@ -122,7 +122,7 @@ function buildPageNumbers(
 
 // 按容器宽度排列：首页左侧有筛选面板，按屏幕宽度定列数会把卡片挤得放不下产物名
 const CARD_GRID =
-  "grid grid-cols-[repeat(auto-fill,minmax(min(100%,17rem),1fr))] gap-x-5.5 gap-y-7.5";
+  "grid grid-cols-[repeat(auto-fill,minmax(min(100%,17rem),1fr))] gap-x-5 gap-y-6";
 
 function CardSkeletonGrid() {
   return (
@@ -131,7 +131,7 @@ function CardSkeletonGrid() {
       aria-busy="true"
     >
       {Array.from({ length: 8 }, (_, idx) => (
-        <div key={idx} className="flex flex-col gap-2.5">
+        <div key={idx} className="flex flex-col gap-2">
           <Skeleton className="aspect-[3/2] w-full rounded-lg" />
           <Skeleton className="h-5 w-4/5" />
           <Skeleton className="h-7 w-3/4" />

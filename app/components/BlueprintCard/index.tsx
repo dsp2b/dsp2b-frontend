@@ -7,6 +7,7 @@ import { cn } from "cn";
 
 import { Cover } from "~/components/Cover";
 import { ItemIcon } from "~/components/ItemIcon";
+import { useLike } from "~/components/LikeButton/use-like";
 import { UserAvatar } from "~/components/UserAvatar";
 import { Spinner } from "~/components/ui/spinner";
 import { useLocale } from "~/utils/i18n";
@@ -69,7 +70,7 @@ function OutputSummaryLineView({
 
   if (output.kind === "product") {
     return (
-      <div className="flex min-h-8 items-center gap-1.5 whitespace-nowrap overflow-hidden">
+      <div className="flex min-h-7 items-center gap-1.5 whitespace-nowrap overflow-hidden">
         <ItemIcon id={output.item.itemId} size={compact ? 24 : 28} />
         {output.item.formattedRate !== null && (
           <span
@@ -108,7 +109,7 @@ function OutputSummaryLineView({
     return (
       <div
         className={cn(
-          "flex min-h-8 items-center gap-1 whitespace-nowrap",
+          "flex min-h-7 items-center gap-1 whitespace-nowrap",
           compact ? "flex-wrap" : "overflow-hidden"
         )}
       >
@@ -126,7 +127,7 @@ function OutputSummaryLineView({
 
   if (output.kind === "building") {
     return (
-      <div className="flex min-h-8 items-center gap-1.5 overflow-hidden whitespace-nowrap">
+      <div className="flex min-h-7 items-center gap-1.5 overflow-hidden whitespace-nowrap">
         <ItemIcon id={output.itemId} size={compact ? 24 : 28} />
         <span
           className={cn(
@@ -151,7 +152,7 @@ function OutputSummaryLineView({
     return (
       <div
         className={cn(
-          "flex min-h-8 items-center gap-1 whitespace-nowrap",
+          "flex min-h-7 items-center gap-1 whitespace-nowrap",
           compact ? "flex-wrap" : "overflow-hidden"
         )}
       >
@@ -172,7 +173,7 @@ function OutputSummaryLineView({
     );
   }
 
-  return <div className="min-h-8" aria-hidden="true" />;
+  return <div className="min-h-7" aria-hidden="true" />;
 }
 
 export function OutputSummaryLine({
@@ -291,6 +292,46 @@ export function InputSummaryLine({
   return <InputSummaryLineView input={input} compact={compact} t={t} />;
 }
 
+function CardLikeButton({
+  id,
+  title,
+  liked,
+  count,
+  t,
+}: {
+  id: string;
+  title: string;
+  liked: boolean;
+  count: number;
+  t: TFunction<"list">;
+}) {
+  const locale = useLocale();
+  const { state, toggle } = useLike({
+    kind: "blueprint",
+    id,
+    liked,
+    count,
+    failedText: t("like_failed"),
+  });
+  return (
+    <button
+      type="button"
+      aria-pressed={state.liked}
+      aria-label={t("like_aria", { title, count: state.count })}
+      onClick={toggle}
+      className="bp-like-btn"
+    >
+      <ThumbsUp
+        className={cn("size-3.5", state.liked && "fill-current")}
+        aria-hidden="true"
+      />
+      <span className="font-[family-name:var(--font-num)] font-bold tabular-nums">
+        {formatCount(state.count, locale)}
+      </span>
+    </button>
+  );
+}
+
 function BlueprintCardInner(
   props: Omit<BlueprintCardProps, "t"> & { t: TFunction<"list"> }
 ) {
@@ -370,6 +411,18 @@ function BlueprintCardInner(
     }
   }
 
+  const body = (
+    <>
+      <h3 className="line-clamp-2 text-[15px] font-semibold leading-snug text-foreground group-hover/link:text-primary">
+        {title}
+      </h3>
+      <div className="mt-auto flex flex-col pt-1">
+        <OutputSummaryLineView output={summary.output} t={t} />
+        <InputSummaryLineView input={summary.input} t={t} />
+      </div>
+    </>
+  );
+
   return (
     <article
       data-slot="blueprint-card"
@@ -418,28 +471,20 @@ function BlueprintCardInner(
         )}
       </div>
 
-      {/* 标题：最多两行，点击进入详情 */}
-      <h3 className="mt-2.5 line-clamp-2 min-h-[2.75rem] text-[15px] font-semibold leading-snug text-foreground">
-        {detailUrl && !preview ? (
-          <Link
-            to={detailUrl}
-            className="hover:text-primary focus-visible:underline focus-visible:outline-none"
-          >
-            {title}
-          </Link>
-        ) : (
-          <span>{title}</span>
-        )}
-      </h3>
+      {/* 标题到原料行整块都能点进详情；产物行靠底，同一排标题行数不同时也能对齐 */}
+      {detailUrl && !preview ? (
+        <Link
+          to={detailUrl}
+          className="group/link flex flex-1 flex-col rounded-sm pt-2 focus-visible:outline-2 focus-visible:outline-ring"
+        >
+          {body}
+        </Link>
+      ) : (
+        <div className="flex flex-1 flex-col pt-2">{body}</div>
+      )}
 
-      {/* 产物行与原料行 */}
-      <div className="mt-1 flex flex-col gap-0.5">
-        <OutputSummaryLineView output={summary.output} t={t} />
-        <InputSummaryLineView input={summary.input} t={t} />
-      </div>
-
-      {/* 底部：作者、点赞数、带次数的复制按钮 */}
-      <div className="mt-2.5 flex items-center gap-2.5 text-sm text-muted-foreground">
+      {/* 底部：作者、点赞、带次数的复制按钮 */}
+      <div className="mt-1.5 flex items-center gap-1 text-sm text-muted-foreground">
         {userUrl ? (
           <Link
             to={userUrl}
@@ -455,18 +500,26 @@ function BlueprintCardInner(
           </span>
         )}
 
-        <span
-          className={cn(
-            "inline-flex shrink-0 items-center gap-1 text-xs",
-            liked && "text-primary"
-          )}
-          aria-label={t("likes_aria", { count: likeCount })}
-        >
-          <ThumbsUp className="size-3.5" aria-hidden="true" />
-          <span className="font-[family-name:var(--font-num)] font-bold tabular-nums">
-            {formatCount(likeCount, locale)}
+        {preview ? (
+          <span
+            className="ml-auto inline-flex shrink-0 items-center gap-1 px-2 text-xs"
+            aria-label={t("likes_aria", { count: likeCount })}
+          >
+            <ThumbsUp className="size-3.5" aria-hidden="true" />
+            <span className="font-[family-name:var(--font-num)] font-bold tabular-nums">
+              {formatCount(likeCount, locale)}
+            </span>
           </span>
-        </span>
+        ) : (
+          <CardLikeButton
+            key={id}
+            id={id!}
+            title={title}
+            liked={liked}
+            count={likeCount}
+            t={t}
+          />
+        )}
 
         <button
           type="button"

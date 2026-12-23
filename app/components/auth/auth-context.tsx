@@ -74,6 +74,8 @@ export function AuthProvider({
 
   const handlersRef = useRef<Map<string, PendingActionHandler<any>>>(new Map());
   const waitingAfterLoginRef = useRef<PendingAction | null>(null);
+  // 登录返回后要继续的操作，对应的组件可能还没水合（列表靠后的卡片分批水合），等它登记时再执行
+  const unclaimedRef = useRef<PendingAction | null>(null);
 
   const preloadAuthNamespace = useCallback(() => {
     void import("./auth-dialog");
@@ -101,6 +103,11 @@ export function AuthProvider({
   const registerPendingHandler = useCallback(
     (kind: string, handler: PendingActionHandler<any>) => {
       handlersRef.current.set(kind, handler);
+      const unclaimed = unclaimedRef.current;
+      if (unclaimed?.kind === kind) {
+        unclaimedRef.current = null;
+        handler(unclaimed.payload);
+      }
       return () => {
         if (handlersRef.current.get(kind) === handler) {
           handlersRef.current.delete(kind);
@@ -210,9 +217,13 @@ export function AuthProvider({
       window.sessionStorage,
       location.pathname
     );
-    if (stored) {
-      executeAction(stored);
+    if (stored && !executeAction(stored)) {
+      unclaimedRef.current = stored;
     }
+    // 离开这个页面就不再继续
+    return () => {
+      unclaimedRef.current = null;
+    };
   }, [user, location.pathname, executeAction]);
 
   const value = useMemo<AuthContextValue>(
