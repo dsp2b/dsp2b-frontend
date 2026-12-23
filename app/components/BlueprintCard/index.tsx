@@ -18,7 +18,7 @@ import {
   type CardSummaryBuilding,
   type CardSummaryProduct,
 } from "~/utils/card-summary";
-import { SYSTEM_TAG_KEYS } from "~/utils/blueprint-tag";
+import { isSystemTag } from "~/utils/blueprint-tag";
 import type { CoverSource } from "~/utils/cover";
 import type { ListPurpose } from "~/utils/list-query";
 import type { BlueprintCardData } from "~/services/blueprint.server";
@@ -31,7 +31,6 @@ const LazyCopyFallbackDialog = lazy(() =>
   }))
 );
 
-export const SYSTEM_TRAIT_KEYS = new Set<string>(SYSTEM_TAG_KEYS);
 const EMPTY_PRODUCTS: readonly CardSummaryProduct[] = [];
 
 export interface BlueprintCardProps {
@@ -303,7 +302,7 @@ function BlueprintCardInner(
   const title = props.title ?? bp?.title ?? "";
   const purpose = props.purpose !== undefined ? props.purpose : (bp?.purpose ?? null);
   const rawTraits = props.traits ?? bp?.tag ?? [];
-  const traits = rawTraits.filter((k) => SYSTEM_TRAIT_KEYS.has(k));
+  const traits = rawTraits.filter(isSystemTag);
   const sources = props.coverSources ?? bp?.cover_sources ?? [];
   const products = props.products ?? bp?.products ?? EMPTY_PRODUCTS;
   const mainBuilding = bp?.main_building ?? null;

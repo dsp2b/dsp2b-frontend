@@ -1,4 +1,4 @@
-import { SYSTEM_TAG_KEYS } from "./blueprint-tag.ts";
+import { SYSTEM_TAG_KEYS, isSystemTag } from "./blueprint-tag.ts";
 import {
   defaultSortForScope,
   VALID_PURPOSES,
@@ -84,7 +84,6 @@ export interface ScopedFacets {
 }
 
 const VALID_PURPOSE_SET = new Set<string>(VALID_PURPOSES);
-const SYSTEM_TRAIT_SET = new Set<string>(SYSTEM_TAG_KEYS);
 
 // 游戏合成面板顺序索引：物品页逐行在前，建筑页逐行在后
 const ITEM_PANEL_ORDER = new Map<number, number>();
@@ -452,7 +451,7 @@ export function computeScopedFacets(params: {
       purposeCounts.set(bp.purpose, 0);
     }
     for (const t of bp.tagSet) {
-      if (SYSTEM_TRAIT_SET.has(t) && !traitCounts.has(t)) {
+      if (isSystemTag(t) && !traitCounts.has(t)) {
         traitCounts.set(t, 0);
       }
     }

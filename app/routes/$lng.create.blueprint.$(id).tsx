@@ -64,7 +64,7 @@ import type { BlueprintHeader, Building } from "~/services/blueprint.server";
 import { collectionTree } from "~/services/collection.server";
 import type { BlueprintField } from "~/utils/blueprint-input";
 import type { BlueprintPurpose } from "~/utils/blueprint-purpose";
-import { SYSTEM_TAG_KEYS } from "~/utils/blueprint-tag";
+import { SYSTEM_TAG_KEYS, isSystemTag } from "~/utils/blueprint-tag";
 import type { CollectionTree } from "~/utils/collection-tree";
 import {
   coverSources,
@@ -193,7 +193,6 @@ export const loader: LoaderFunction = async ({ request, params, url }) => {
       };
     });
 
-    const systemTagSet = new Set(SYSTEM_TAG_KEYS);
     const area =
       bp.area_width !== null &&
       bp.area_height !== null &&
@@ -211,7 +210,7 @@ export const loader: LoaderFunction = async ({ request, params, url }) => {
       title: bp.title,
       description: bp.description ?? "",
       purpose: (bp.purpose as BlueprintPurpose | null) ?? null,
-      traits: (bp.tag ?? []).filter((k) => systemTagSet.has(k)),
+      traits: (bp.tag ?? []).filter(isSystemTag),
       items,
       pics: bp.pic_list ?? [],
       noLayout: bp.no_layout === true,

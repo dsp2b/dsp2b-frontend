@@ -69,6 +69,10 @@ export const SYSTEM_TAGS: Record<string, TagDef> = {
 };
 
 export const SYSTEM_TAG_KEYS = Object.keys(SYSTEM_TAGS);
+const SYSTEM_TAG_SET = new Set(SYSTEM_TAG_KEYS);
+
+/** 是不是系统识别的特点；库里还有旧的用户标签（u: 开头） */
+export const isSystemTag = (key: string) => SYSTEM_TAG_SET.has(key);
 
 // 物流运输站 / 星际物流运输站
 const STATION_IDS = new Set([2103, 2104]);

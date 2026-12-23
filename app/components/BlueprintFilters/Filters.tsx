@@ -4,9 +4,9 @@ import { X } from "lucide-react";
 import { cn } from "cn";
 
 import { TraitIcon } from "~/components/BlueprintCard/TraitIcon";
+import { FilterChip } from "./FilterChip";
 import { RecipeGrid } from "~/components/RecipePanel/RecipeGrid";
-import { Button } from "~/components/ui/button";
-import { SYSTEM_TAG_KEYS, type TagDef } from "~/utils/blueprint-tag";
+import { SYSTEM_TAG_KEYS, isSystemTag, type TagDef } from "~/utils/blueprint-tag";
 import {
   pickItem,
   removeCondition,
@@ -18,8 +18,6 @@ import {
   type ListQuery,
   type ListSort,
 } from "~/utils/list-query";
-
-const SYSTEM_TAG_SET = new Set<string>(SYSTEM_TAG_KEYS);
 
 export interface FiltersProps {
   query: ListQuery;
@@ -45,7 +43,7 @@ export function Filters({
 
   // 地址栏里残留的旧用户标签保留为可单独去掉的芯片
   const legacyTraits = useMemo(
-    () => query.traits.filter((tr) => !SYSTEM_TAG_SET.has(tr)),
+    () => query.traits.filter((tr) => !isSystemTag(tr)),
     [query.traits]
   );
 
@@ -83,26 +81,15 @@ export function Filters({
           role="group"
           aria-label={t("section_purpose")}
         >
-          {VALID_PURPOSES.map((purpose) => {
-            const active = query.purpose === purpose;
-            return (
-              <Button
-                key={purpose}
-                type="button"
-                variant="outline"
-                size="sm"
-                aria-pressed={active}
-                onClick={() => onChange(setPurpose(query, purpose))}
-                className={cn(
-                  "h-9 px-3 font-normal max-md:h-11",
-                  active &&
-                    "border-primary bg-secondary font-medium text-secondary-foreground hover:bg-secondary/80"
-                )}
-              >
-                {t(`purpose_${purpose}`)}
-              </Button>
-            );
-          })}
+          {VALID_PURPOSES.map((purpose) => (
+            <FilterChip
+              key={purpose}
+              active={query.purpose === purpose}
+              onClick={() => onChange(setPurpose(query, purpose))}
+            >
+              {t(`purpose_${purpose}`)}
+            </FilterChip>
+          ))}
         </div>
       </section>
 

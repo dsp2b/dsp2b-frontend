@@ -3,7 +3,7 @@
 // @ts-expect-error -- node 原生跑 TS 需要 with { type: "json" }，vite 构建不需要
 import itemProtoSet from "../services/itemProtoSet.json" with { type: "json" };
 import type { BlueprintPurpose } from "./blueprint-purpose.ts";
-import { SYSTEM_TAG_KEYS } from "./blueprint-tag.ts";
+import { SYSTEM_TAG_KEYS, isSystemTag } from "./blueprint-tag.ts";
 import type { DetectedItem, ItemRole } from "./detect.ts";
 
 export const MAX_TITLE_CHARS = 40;
@@ -22,7 +22,6 @@ const VALID_PURPOSES = new Set<BlueprintPurpose>([
   "logistics",
 ]);
 
-const VALID_TRAITS = new Set<string>(SYSTEM_TAG_KEYS);
 const VALID_ROLES = new Set<ItemRole>(["main", "byproduct", "surplus", "input"]);
 
 const UPLOAD_PIC_KEY_RE =
@@ -363,7 +362,7 @@ export function parseBlueprintInput(
       const seen = new Set<string>();
       let traitsOk = true;
       for (const entry of raw.traits) {
-        if (typeof entry !== "string" || !VALID_TRAITS.has(entry)) {
+        if (typeof entry !== "string" || !isSystemTag(entry)) {
           fieldErrors.traits = "traits_invalid";
           traitsOk = false;
           break;

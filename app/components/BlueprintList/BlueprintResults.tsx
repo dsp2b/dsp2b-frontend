@@ -17,7 +17,8 @@ import {
   X,
 } from "lucide-react";
 
-import { BlueprintCard, SYSTEM_TRAIT_KEYS } from "~/components/BlueprintCard";
+import { BlueprintCard } from "~/components/BlueprintCard";
+import { isSystemTag } from "~/utils/blueprint-tag";
 import { TraitIcon } from "~/components/BlueprintCard/TraitIcon";
 import { ItemIcon } from "~/components/ItemIcon";
 import { PublishButton } from "~/components/layout/account";
@@ -305,7 +306,7 @@ export function BlueprintResults({
             )}
 
             {query.traits.map((trait) => {
-              const label = SYSTEM_TRAIT_KEYS.has(trait)
+              const label = isSystemTag(trait)
                 ? t(`trait_${trait}`)
                 : selectedTagMap.get(trait)?.name ?? trait;
               return (

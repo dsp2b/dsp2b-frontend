@@ -83,7 +83,7 @@ import {
   robotsNoIndex,
   toAbsoluteUrl,
 } from "~/utils/seo";
-import { SYSTEM_TAG_KEYS } from "~/utils/blueprint-tag";
+import { isSystemTag } from "~/utils/blueprint-tag";
 import {
   INLINE_CODE_MAX_BYTES,
   LARGE_CODE_BYTES,
@@ -117,7 +117,6 @@ const LazyDeleteBlueprintDialog = lazy(() =>
   }))
 );
 
-const SYSTEM_TRAIT_KEYS = new Set<string>(SYSTEM_TAG_KEYS);
 const KNOWN_PURPOSES = new Set([
   "production",
   "mall",
@@ -375,7 +374,7 @@ export async function loader({ request, params }: LoaderFunctionArgs) {
     blueprint.purpose && KNOWN_PURPOSES.has(blueprint.purpose)
       ? blueprint.purpose
       : null;
-  const traits = (blueprint.tag ?? []).filter((k) => SYSTEM_TRAIT_KEYS.has(k));
+  const traits = (blueprint.tag ?? []).filter(isSystemTag);
 
   const normalizedProducts = products.map((p) => ({
     item_id: p.item_id,

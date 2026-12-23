@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next";
 import { Folder, Search, SlidersHorizontal, X } from "lucide-react";
 import { cn } from "cn";
 
-import { TraitIcon } from "~/components/BlueprintCard/TraitIcon";
+import { FilterChip } from "~/components/BlueprintFilters/FilterChip";
 import {
   CollectionTree,
   collectionLinkTarget,
@@ -293,38 +293,17 @@ function ScopedFacetControls({
             aria-label={tFilter("section_purpose")}
             className="flex flex-wrap gap-2"
           >
-            {facets.purposes.map((p) => {
-              const active = query.purpose === p.purpose;
-              const disabled = p.count === 0 && !active;
-              return (
-                <Button
-                  key={p.purpose}
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  data-facet-purpose={p.purpose}
-                  aria-pressed={active}
-                  disabled={disabled}
-                  onClick={() => onChange(setPurpose(query, p.purpose))}
-                  className={cn(
-                    "h-9 gap-1.5 px-3 font-normal max-md:h-11",
-                    active &&
-                      "border-primary bg-secondary font-medium text-secondary-foreground hover:bg-secondary/80",
-                    disabled && "opacity-40"
-                  )}
-                >
-                  <span>{tFilter(`purpose_${p.purpose}`)}</span>
-                  <span
-                    className={cn(
-                      "font-[family-name:var(--font-num)] text-xs tabular-nums",
-                      active ? "text-foreground" : "text-muted-foreground"
-                    )}
-                  >
-                    {formatCount(p.count, locale)}
-                  </span>
-                </Button>
-              );
-            })}
+            {facets.purposes.map((p) => (
+              <FilterChip
+                key={p.purpose}
+                data-facet-purpose={p.purpose}
+                active={query.purpose === p.purpose}
+                count={p.count}
+                onClick={() => onChange(setPurpose(query, p.purpose))}
+              >
+                {tFilter(`purpose_${p.purpose}`)}
+              </FilterChip>
+            ))}
           </div>
         </section>
       )}
@@ -339,45 +318,18 @@ function ScopedFacetControls({
             aria-label={tFilter("section_traits")}
             className="flex flex-wrap gap-2"
           >
-            {facets.traits.map((tr) => {
-              const active = query.traits.includes(tr.trait);
-              const disabled = tr.count === 0 && !active;
-              return (
-                <Button
-                  key={tr.trait}
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  data-facet-trait={tr.trait}
-                  aria-pressed={active}
-                  disabled={disabled}
-                  onClick={() => onChange(toggleTrait(query, tr.trait))}
-                  className={cn(
-                    "h-9 gap-1.5 px-3 font-normal max-md:h-11",
-                    active &&
-                      "border-primary bg-secondary font-medium text-secondary-foreground hover:bg-secondary/80",
-                    disabled && "opacity-40"
-                  )}
-                >
-                  <TraitIcon
-                    trait={tr.trait}
-                    className={cn(
-                      "size-4",
-                      active ? "text-primary" : "text-muted-foreground"
-                    )}
-                  />
-                  <span>{tFilter(`trait_${tr.trait}`)}</span>
-                  <span
-                    className={cn(
-                      "font-[family-name:var(--font-num)] text-xs tabular-nums",
-                      active ? "text-foreground" : "text-muted-foreground"
-                    )}
-                  >
-                    {formatCount(tr.count, locale)}
-                  </span>
-                </Button>
-              );
-            })}
+            {facets.traits.map((tr) => (
+              <FilterChip
+                key={tr.trait}
+                data-facet-trait={tr.trait}
+                trait={tr.trait}
+                active={query.traits.includes(tr.trait)}
+                count={tr.count}
+                onClick={() => onChange(toggleTrait(query, tr.trait))}
+              >
+                {tFilter(`trait_${tr.trait}`)}
+              </FilterChip>
+            ))}
           </div>
         </section>
       )}
