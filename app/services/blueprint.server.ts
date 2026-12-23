@@ -7,7 +7,7 @@ import recipeProtoSet from "./recipeProtoSet.json";
 import { ErrUser } from "~/code/user";
 import prisma from "~/db.server";
 import { Prisma, blueprint } from "@prisma/client";
-import { ossFileUrl } from "~/utils/utils.server";
+import { ossFileUrl, thumbnailUrl } from "~/utils/utils.server";
 import { success } from "~/utils/httputils";
 import type { TagDef } from "~/utils/blueprint-tag";
 import { resolveTagDefs } from "./tag.server";
@@ -23,7 +23,8 @@ import { enqueueCover, hashBlueprintCode, removeCover } from "~/utils/cover-queu
 import { layoutUrls } from "~/utils/storage.server";
 import { pickMainBuildingFromList } from "~/utils/card-summary";
 
-export const PAGE_SIZE = 40;
+// 卡片一行 1 到 4 张，36 能被它们整除，最后一行不留空位
+export const PAGE_SIZE = 36;
 export { OUTPUT_PRODUCT_WHERE, enqueueCover, hashBlueprintCode, removeCover };
 
 export type IconInfo = {
@@ -445,7 +446,7 @@ export async function queryBlueprintPage(params: {
       0
     );
     const mainBuilding = pickMainBuildingFromList(parsedBuildings);
-    const pics = (bp.pic_list || []).map((p) => ossFileUrl(p)).filter(Boolean);
+    const pics = (bp.pic_list || []).map((p) => thumbnailUrl(p)).filter(Boolean);
 
     return {
       id: bp.id,

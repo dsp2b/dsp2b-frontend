@@ -181,7 +181,7 @@ export function ErrorBoundary() {
   const emptyData: BlueprintListResult = {
     list: [],
     total: 0,
-    pageSize: 40,
+    pageSize: 36,
     currentPage: query.page,
     totalPages: 1,
     query,

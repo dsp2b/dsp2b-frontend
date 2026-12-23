@@ -14,10 +14,11 @@ import {
 import { coverSources, type CoverSource } from "~/utils/cover";
 import { markdownToPlainText } from "~/utils/plain-text";
 import { layoutUrls } from "~/utils/storage.server";
-import { ossFileUrl } from "~/utils/utils.server";
+import { ossFileUrl, thumbnailUrl } from "~/utils/utils.server";
 
 const OBJECT_ID_RE = /^[0-9a-fA-F]{24}$/;
-export const COLLECTION_PAGE_SIZE = 20;
+// 卡片一行 1 到 3 张，24 能被它们整除，最后一行不留空位
+export const COLLECTION_PAGE_SIZE = 24;
 
 export type CollectionListSort = "like" | "latest";
 export type CollectionListView = "all" | "root";
@@ -407,7 +408,7 @@ export async function collectionList(
 
   const coverPreviewMap = new Map<string, CollectionCoverPreview>();
   for (const bp of coverBpRows) {
-    const pics = (bp.pic_list || []).map((p) => ossFileUrl(p)).filter(Boolean);
+    const pics = (bp.pic_list || []).map((p) => thumbnailUrl(p)).filter(Boolean);
     coverPreviewMap.set(bp.id, {
       id: bp.id,
       title: bp.title,

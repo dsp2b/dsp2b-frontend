@@ -11,6 +11,11 @@ export function ossFileUrl(path?: string | null) {
   return "/dsp2b/" + path;
 }
 
+/** 列表卡片用的缩略图，由 Go 服务生成并缓存；一张原图常有 1–2 MB，缩略图只有几十 KB */
+export function thumbnailUrl(path?: string | null) {
+  return path ? `/api/v1/image/thumbnail/480/320/${path}` : "";
+}
+
 // 通知 Go 服务有蓝图集更新。它不可达时 fetch 会 reject：不接住就是未处理的 rejection，
 // 会让整个网站进程退出，所以这里只记一行日志，调用方照常返回。
 export function notifyCollectionUpdate(id: string, blueprint_id?: string) {
