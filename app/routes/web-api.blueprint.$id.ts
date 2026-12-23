@@ -4,6 +4,7 @@ import prisma from "~/db.server";
 import { authenticator } from "~/services/auth.server";
 import { deleteBlueprint, postLike } from "~/services/blueprint.server";
 import { saveCollect } from "~/services/collection-lock.server";
+import { MAX_CODE_BYTES } from "~/utils/blueprint-input";
 import { isValidBlueprintId } from "~/utils/cors";
 import {
   buildCollectionTree,
@@ -15,10 +16,12 @@ import {
   errBadRequest,
   errInternalServer,
   errNotFound,
+  errTooLarge,
 } from "~/utils/errcode";
 import { json, success } from "~/utils/httputils";
-import { jsonData, notifyCollectionUpdate } from "~/utils/utils.server";
+import { notifyCollectionUpdate } from "~/utils/utils.server";
 import i18next from "~/i18next.server";
+import { readJsonObject } from "~/utils/read-json";
 import { validateReplaceBody } from "~/utils/replace";
 
 export async function loader({ request, params }: LoaderFunctionArgs) {
@@ -121,7 +124,13 @@ export async function action({ request, params }: ActionFunctionArgs) {
     }
 
     if (request.method === "POST") {
-      let data: {
+      const raw = await readJsonObject(request, MAX_CODE_BYTES);
+      if (!raw.ok) {
+        return raw.reason === "too_large"
+          ? errTooLarge(request, ErrBuleprint.BlueprintTooLarge)
+          : errBadRequest(request, -1);
+      }
+      const data = raw.value as {
         action?: string;
         like?: boolean;
         checked?: "add" | "remove";
@@ -129,15 +138,6 @@ export async function action({ request, params }: ActionFunctionArgs) {
         add?: unknown;
         remove?: unknown;
       };
-      try {
-        const raw = await jsonData<unknown>(request);
-        if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
-          return errBadRequest(request, -1);
-        }
-        data = raw as typeof data;
-      } catch {
-        return errBadRequest(request, -1);
-      }
       const blueprint = await prisma.blueprint.findUnique({
         where: { id },
       });

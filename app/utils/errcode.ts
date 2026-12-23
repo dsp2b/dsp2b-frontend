@@ -27,6 +27,11 @@ export async function errBadRequest(req: Request, code: number) {
   );
 }
 
+export async function errTooLarge(req: Request, code: number) {
+  const t = await i18next.getFixedT(req, "err_code");
+  return json({ code, msg: t(code.toString()) }, { status: 413 });
+}
+
 export async function errInternalServer(req: Request, code: number) {
   const t = await i18next.getFixedT(req, "err_code");
   return json(

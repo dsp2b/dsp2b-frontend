@@ -39,6 +39,13 @@ function utf8ByteLength(value: string): number {
   return textEncoder.encode(value).length;
 }
 
+export function isCodeTooLarge(code: string): boolean {
+  return (
+    code.length > MAX_CODE_BYTES ||
+    (code.length * 3 > MAX_CODE_BYTES && utf8ByteLength(code) > MAX_CODE_BYTES)
+  );
+}
+
 export type BlueprintField =
   | "title"
   | "description"
@@ -300,8 +307,7 @@ export function parseBlueprintInput(
   if (typeof raw.code !== "string" || raw.code.trim().length === 0) {
     fieldErrors.code = "code_required";
   } else if (
-    raw.code.length > MAX_CODE_BYTES ||
-    (raw.code.length * 3 > MAX_CODE_BYTES && utf8ByteLength(raw.code) > MAX_CODE_BYTES)
+    isCodeTooLarge(raw.code)
   ) {
     fieldErrors.code = "code_too_large";
   } else {

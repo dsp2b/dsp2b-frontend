@@ -1,15 +1,20 @@
 import type { ActionFunctionArgs, LoaderFunctionArgs } from "react-router";
 import type { Prisma } from "@prisma/client";
+import { ErrBuleprint } from "~/code/user";
 import prisma from "~/db.server";
 import { parseBlueprint } from "~/services/blueprint.server";
 import { ensureSystemTagRows, listTagDefs } from "~/services/tag.server";
+import { MAX_CODE_BYTES, isCodeTooLarge } from "~/utils/blueprint-input";
 import { checkSameOrigin } from "~/utils/csrf.server";
 import { detectBlueprint, type ParsedBlueprintInput } from "~/utils/detect";
-import { errBadRequest, errInternalServer } from "~/utils/errcode";
+import { errBadRequest, errInternalServer, errTooLarge } from "~/utils/errcode";
 import { hashBlueprintCode } from "~/utils/cover-queue";
 import { listWhere, parseListQuery } from "~/utils/list-query";
-import { jsonData } from "~/utils/utils.server";
 import { json } from "~/utils/httputils";
+import { readJsonObject } from "~/utils/read-json";
+
+// 除代码外还带标题和说明（最多 100 KB，JSON 转义后会变长），多留 1 MB
+const MAX_PARSE_BODY_BYTES = MAX_CODE_BYTES + 1024 * 1024;
 
 async function fetchRecipePanel() {
   return fetch(process.env.RPC_URL! + "/blueprint/recipe_panel", {
@@ -55,22 +60,18 @@ export async function action({ request }: ActionFunctionArgs) {
       const url = new URL(request.url);
       const act = url.searchParams.get("action");
       if (act === "parse") {
-        let data: {
-          blueprint?: unknown;
-          title?: unknown;
-          description?: unknown;
-        };
-        try {
-          const raw = await jsonData<unknown>(request);
-          if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
-            return errBadRequest(request, -1);
-          }
-          data = raw as typeof data;
-        } catch {
-          return errBadRequest(request, -1);
+        const raw = await readJsonObject(request, MAX_PARSE_BODY_BYTES);
+        if (!raw.ok) {
+          return raw.reason === "too_large"
+            ? errTooLarge(request, ErrBuleprint.BlueprintTooLarge)
+            : errBadRequest(request, -1);
         }
+        const data = raw.value;
         if (typeof data.blueprint !== "string" || data.blueprint.trim().length === 0) {
           return errBadRequest(request, -1);
+        }
+        if (isCodeTooLarge(data.blueprint)) {
+          return errTooLarge(request, ErrBuleprint.BlueprintTooLarge);
         }
         const resp = await parseBlueprint(data.blueprint);
         if (!resp.ok) {
