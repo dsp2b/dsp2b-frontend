@@ -13,7 +13,8 @@ import {
 import { useLocale } from "~/utils/i18n";
 import { toSearch, type ListQuery } from "~/utils/list-query";
 
-const MAX_VISIBLE_SIBLINGS = 10;
+// 同级目录多时先收起，免得把下面的筛选挤出第一屏
+const MAX_VISIBLE_SIBLINGS = 5;
 
 export function collectionLinkTarget(
   node: Pick<FacetTreeNode, "id" | "count" | "retained">,

@@ -5,6 +5,7 @@ import { Folder, Search, SlidersHorizontal, X } from "lucide-react";
 import { cn } from "cn";
 
 import { FilterChip } from "~/components/BlueprintFilters/FilterChip";
+import { FilterSidebar } from "~/components/BlueprintFilters/FilterSidebar";
 import {
   CollectionTree,
   collectionLinkTarget,
@@ -205,6 +206,58 @@ function ScopedFacetControls({
 
   return (
     <div className="flex flex-col gap-6">
+      {/* 用途、特点短，放在前面；产物可能有上百种 */}
+      {showPurposes && (
+        <section className="flex flex-col gap-2">
+          <h2 className="text-sm font-semibold text-foreground">
+            {tFilter("section_purpose")}
+          </h2>
+          <div
+            role="group"
+            aria-label={tFilter("section_purpose")}
+            className="flex flex-wrap gap-2"
+          >
+            {facets.purposes.map((p) => (
+              <FilterChip
+                key={p.purpose}
+                data-facet-purpose={p.purpose}
+                active={query.purpose === p.purpose}
+                count={p.count}
+                onClick={() => onChange(setPurpose(query, p.purpose))}
+              >
+                {tFilter(`purpose_${p.purpose}`)}
+              </FilterChip>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {showTraits && (
+        <section className="flex flex-col gap-2">
+          <h2 className="text-sm font-semibold text-foreground">
+            {tFilter("section_traits")}
+          </h2>
+          <div
+            role="group"
+            aria-label={tFilter("section_traits")}
+            className="flex flex-wrap gap-2"
+          >
+            {facets.traits.map((tr) => (
+              <FilterChip
+                key={tr.trait}
+                data-facet-trait={tr.trait}
+                trait={tr.trait}
+                active={query.traits.includes(tr.trait)}
+                count={tr.count}
+                onClick={() => onChange(toggleTrait(query, tr.trait))}
+              >
+                {tFilter(`trait_${tr.trait}`)}
+              </FilterChip>
+            ))}
+          </div>
+        </section>
+      )}
+
       {facets.items.length > 0 && (
         <section className="flex flex-col gap-2">
           <h2 className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
@@ -280,57 +333,6 @@ function ScopedFacetControls({
                 : t("items_show_all", { count: facets.items.length })}
             </button>
           )}
-        </section>
-      )}
-
-      {showPurposes && (
-        <section className="flex flex-col gap-2">
-          <h2 className="text-sm font-semibold text-foreground">
-            {tFilter("section_purpose")}
-          </h2>
-          <div
-            role="group"
-            aria-label={tFilter("section_purpose")}
-            className="flex flex-wrap gap-2"
-          >
-            {facets.purposes.map((p) => (
-              <FilterChip
-                key={p.purpose}
-                data-facet-purpose={p.purpose}
-                active={query.purpose === p.purpose}
-                count={p.count}
-                onClick={() => onChange(setPurpose(query, p.purpose))}
-              >
-                {tFilter(`purpose_${p.purpose}`)}
-              </FilterChip>
-            ))}
-          </div>
-        </section>
-      )}
-
-      {showTraits && (
-        <section className="flex flex-col gap-2">
-          <h2 className="text-sm font-semibold text-foreground">
-            {tFilter("section_traits")}
-          </h2>
-          <div
-            role="group"
-            aria-label={tFilter("section_traits")}
-            className="flex flex-wrap gap-2"
-          >
-            {facets.traits.map((tr) => (
-              <FilterChip
-                key={tr.trait}
-                data-facet-trait={tr.trait}
-                trait={tr.trait}
-                active={query.traits.includes(tr.trait)}
-                count={tr.count}
-                onClick={() => onChange(toggleTrait(query, tr.trait))}
-              >
-                {tFilter(`trait_${tr.trait}`)}
-              </FilterChip>
-            ))}
-          </div>
         </section>
       )}
     </div>
@@ -507,45 +509,40 @@ export function ScopedFilters({
 
   return (
     <div data-slot="scoped-filters" className="flex items-start gap-7">
-      {/* 桌面端（>= 1200px）左侧固定筛选栏 */}
-      <aside
-        aria-label={tFilter("panel_aria")}
-        className="hidden w-[296px] shrink-0 min-[75rem]:block"
-      >
-        <div className="sticky top-20 flex max-h-[calc(100dvh-6rem)] flex-col gap-6 overflow-y-auto pr-2">
-          <Suspense fallback={null}>
-            <ScopeSearchInput
-              scope={scope}
-              value={query.keyword}
-              onCommit={handleKeywordCommit}
-            />
+      {/* 桌面端（>= 1200px）左侧筛选栏 */}
+      <FilterSidebar label={tFilter("panel_aria")} className="w-[296px]">
+        <Suspense fallback={null}>
+          <ScopeSearchInput
+            scope={scope}
+            value={query.keyword}
+            onCommit={handleKeywordCommit}
+          />
 
-            {hasTree && (
-              <section className="flex flex-col gap-2">
-                <h2 className="text-sm font-semibold text-foreground">
-                  {t("section_folders")}
-                </h2>
-                <CollectionTree
-                  tree={facets.tree}
-                  currentId={facets.currentCollectionId}
-                  ancestors={facets.ancestors}
-                  query={query}
-                />
-              </section>
-            )}
-
-            {hasFacetControls && (
-              <ScopedFacetControls
-                scope={scope}
+          {hasTree && (
+            <section className="flex flex-col gap-2">
+              <h2 className="text-sm font-semibold text-foreground">
+                {t("section_folders")}
+              </h2>
+              <CollectionTree
+                tree={facets.tree}
+                currentId={facets.currentCollectionId}
+                ancestors={facets.ancestors}
                 query={query}
-                facets={facets}
-                prevSort={prevSort}
-                onChange={(next) => onChange(next)}
               />
-            )}
-          </Suspense>
-        </div>
-      </aside>
+            </section>
+          )}
+
+          {hasFacetControls && (
+            <ScopedFacetControls
+              scope={scope}
+              query={query}
+              facets={facets}
+              prevSort={prevSort}
+              onChange={(next) => onChange(next)}
+            />
+          )}
+        </Suspense>
+      </FilterSidebar>
 
       {/* 右侧主结果区 */}
       <div className="flex min-w-0 flex-1 flex-col">

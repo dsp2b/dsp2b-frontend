@@ -12,7 +12,7 @@ import {
   blueprintList,
   type BlueprintListResult,
 } from "~/services/blueprint.server";
-import { FilterSheet, Filters } from "~/components/BlueprintFilters";
+import { FilterSheet, FilterSidebar, Filters } from "~/components/BlueprintFilters";
 import { BlueprintResults } from "~/components/BlueprintList";
 import { getLocale } from "~/utils/i18n";
 import {
@@ -131,21 +131,16 @@ function HomeLayout({
 
   return (
     <div className="flex items-start gap-7">
-      <aside
-        aria-label={t("panel_aria")}
-        className="hidden w-[380px] shrink-0 min-[75rem]:block"
-      >
-        <div className="sticky top-20 max-h-[calc(100dvh-6rem)] overflow-y-auto pr-2">
-          <Suspense fallback={null}>
-            <Filters
-              query={data.query}
-              selectedTags={data.selectedTags}
-              prevSort={prevSort}
-              onChange={handleDesktopChange}
-            />
-          </Suspense>
-        </div>
-      </aside>
+      <FilterSidebar label={t("panel_aria")} className="w-[380px]">
+        <Suspense fallback={null}>
+          <Filters
+            query={data.query}
+            selectedTags={data.selectedTags}
+            prevSort={prevSort}
+            onChange={handleDesktopChange}
+          />
+        </Suspense>
+      </FilterSidebar>
 
       <BlueprintResults
         data={data}
