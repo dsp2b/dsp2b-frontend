@@ -396,7 +396,8 @@ export function ErrorBoundary() {
             resolvedTheme={resolvedTheme}
             onThemeChange={handleThemeChange}
             onLocaleChange={handleLocaleChange}
-            onLogout={() => {}}
+            // 错误页没有可重新加载的数据，整页刷新后顶栏和页面才会按未登录显示
+            onLogout={() => window.location.reload()}
           >
             <ErrorView error={error} locale={locale} />
           </MainLayout>
