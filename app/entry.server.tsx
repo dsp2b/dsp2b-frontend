@@ -12,6 +12,7 @@ import Backend from "i18next-fs-backend";
 import i18n from "./i18n";
 import { resolve } from "node:path";
 import { getLocale } from "./utils/i18n";
+import { SSR_STREAM_OPTIONS } from "./utils/ssr-stream";
 
 const ABORT_DELAY = 5_000;
 
@@ -37,6 +38,7 @@ export default async function handleRequest(
         <ServerRouter context={routerContext} url={request.url} />
       </I18nextProvider>,
       {
+        ...SSR_STREAM_OPTIONS,
         [readyOption]() {
           shellRendered = true;
           const body = new PassThrough();
